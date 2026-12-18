@@ -5191,7 +5191,26 @@ BuildSearchBar()
     end
 
 
-
+local VideoBg
+function Library:SetVideoBackground(Url)
+    if VideoBg then VideoBg:Destroy() VideoBg = nil end
+    if not Url or Url == '' then return false end
+    if not (getcustomasset and writefile and isfolder) then return false end
+    if not isfolder('BB/bg') then makefolder('BB/bg') end
+    local Ext = Url:match('%.(%w+)$') or 'mp4'
+    local Path = 'BB/bg/bg.' .. Ext
+    local Ok = pcall(function() writefile(Path, game:HttpGet(Url)) end)
+    if not Ok then return false end
+    VideoBg = Utility:Create('VideoFrame', {
+        Name = 'BackgroundVideo', Parent = Main,
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 1, 0), ZIndex = 0,
+        Looped = true, Volume = 0,
+        Video = getcustomasset(Path)
+    }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }) })
+    VideoBg:Play()
+    return true
+end
 
 ------------------
 
