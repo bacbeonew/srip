@@ -8963,10 +8963,7 @@ end)
     LoopB.MouseButton1Click:Connect(function() Library:MusicSetLoop(not Library:MusicGetLoop()) end)
     Title.MouseButton1Click:Connect(function() Library:RefreshMusicList() end)
 
-    -- for _, B in ipairs({ PrevB, PlayB, NextB, LoopB }) do
-    --     B.MouseEnter:Connect(function() B.BackgroundColor3 = Utility:Lighten(Theme.SecondaryElementColor) end)
-    --     B.MouseLeave:Connect(function() B.BackgroundColor3 = Theme.SecondaryElementColor end)
-    -- end
+
     for _, B in ipairs({ PrevB, PlayB, NextB, RefreshB, LoopB }) do
         B.MouseEnter:Connect(function() B.BackgroundColor3 = Utility:Lighten(Theme.SecondaryElementColor) end)
         B.MouseLeave:Connect(function() B.BackgroundColor3 = Theme.SecondaryElementColor end)
@@ -9383,12 +9380,8 @@ end)
 
 
 -- ===== WIDE GROUP: group 1 dòng rộng hết cỡ, có thanh search + danh sách cuộn =====
-        -- Dùng: local WG = Tab:CreateWideGroup('Tên', 230, 'Search...', Order)
-        --   WG:SetItems({ 'a', 'b', { Text='c', Sub='ghi chú phải', Value=123 } })
-        --   WG:SetPicker(function(Value, Item) ... end)      -- bấm vào 1 dòng
-        --   WG:SetStatus('chữ nhỏ dưới danh sách')   WG:GetQuery()   WG:SetQuery('abc')   WG:Fold(true/false)
-        -- Order: LayoutOrder trong tab (nhỏ hơn = nằm trên, mặc định 0 = theo thứ tự tạo)
-       function Sections:CreateWideGroup(GroupName, ListHeight, Placeholder, Order, Host)
+     
+    function Sections:CreateWideGroup(GroupName, ListHeight, Placeholder, Order, Host)
     local GroupName = GroupName or 'List'
     local ListH = ListHeight or 240
     local Embedded = Host ~= nil          -- nằm trong 1 group nhỏ
@@ -9399,9 +9392,10 @@ end)
 
             local Group = Utility:Create('Frame', {
                 Name = GroupName..'WideGroup',
-                Parent = Tab,
+                Parent = Host or Tab,                 -- nhúng vào group thì Host là khung của group
                 BackgroundColor3 = GroupBgColor or Utility:Darken(Theme.BackgroundColor),
-                BackgroundTransparency = GroupBgT or CurrentTransparency,
+            --    BackgroundTransparency = GroupBgT or CurrentTransparency,
+                BackgroundTransparency = Embedded and 1 or (GroupBgT or CurrentTransparency),   -- trong group: không nền, tránh bảng xám
                 BorderSizePixel = 0,
                 LayoutOrder = Order or 0,
                 AutomaticSize = Enum.AutomaticSize.Y,
@@ -9485,7 +9479,7 @@ end)
             local Box = Group.WideSearchHolder[GroupName..'SearchTextbox']
             local List = Group.WideList
             local Status = Group.WideStatus
-
+            if Embedded then Bar.Visible = false end      -- trong group đã có tiêu đề riêng
             local Items, Rows, Query, Picker, Shown = {}, {}, '', nil, nil
 
             local function Render()
@@ -9566,6 +9560,7 @@ end)
                 while Group.Parent and not BreakAllLoops do
                     pcall(function()
                         Group.BackgroundColor3 = GroupBgColor or Utility:Darken(Theme.BackgroundColor)
+                        if not Embedded then Group.BackgroundColor3 = GroupBgColor or Utility:Darken(Theme.BackgroundColor) end
                         Group.WideBgStroke.Color = Theme.UIStrokeColor
                         Bar.BackgroundColor3 = Theme.SecondaryElementColor
                         Bar.WideTitleStroke.Color = Theme.UIStrokeColor
