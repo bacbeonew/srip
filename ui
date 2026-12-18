@@ -9336,15 +9336,23 @@ end)
             TabWideWidth[TabName] = GROUP_WINDOW_W
             if Tab.Visible then SetWindowWidth(GROUP_WINDOW_W) end
 
-            GroupRow = Utility:Create('Frame', {
-                Name = TabName..'GroupRow',
-                -- Parent = Tab,
-                -- BackgroundTransparency = 1,
-                Parent = Host or Tab,
-                BackgroundTransparency = Embedded and 1 or (GroupBgT or CurrentTransparency),
-                BorderSizePixel = 0,
-                Size = UDim2.new(0, GROUP_ROW_W, 0, 30)
-            })
+            -- GroupRow = Utility:Create('Frame', {
+            --     Name = TabName..'GroupRow',
+            --     Parent = Tab,
+            --     BackgroundTransparency = 1,
+            --     Parent = Host or Tab,
+            --     BackgroundTransparency = Embedded and 1 or (GroupBgT or CurrentTransparency),
+            --     BorderSizePixel = 0,
+            --     Size = UDim2.new(0, GROUP_ROW_W, 0, 30)
+            -- })
+GroupRow = Utility:Create('Frame', {
+    Name = TabName..'GroupRow',
+    Parent = Tab,
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    Size = UDim2.new(0, GROUP_ROW_W, 0, 30)
+})
+
             GroupCols = {}
             for i = 1, 2 do
                 local Col = Utility:Create('Frame', {
