@@ -5354,13 +5354,19 @@ function Library:SetUrlBackground(Url, NoApply)
     if Stem == '' then Stem = 'url' end
     local Base = Stem .. '-' .. Key
 
-    local function Done(Kind, Name)
-        BgUrlMap[Name] = Url
+local function Done(Kind, Name, Fresh)
+    BgUrlMap[Name] = Url
+    SaveUrlMap()
+    if NoApply then return true, (Kind == 'anivid') and 'video' or 'image', Name end
+    local Ok, Res = Library:SetFileBackground(Kind, Name)
+    if not Ok and Fresh then               -- file vừa tải mà không dùng được -> xóa luôn
+        pcall(delfile, (Kind == 'anivid' and BG_VID_DIR or BG_IMG_DIR) .. '/' .. Name)
+        BgUrlMap[Name] = nil
         SaveUrlMap()
-        if NoApply then return true, (Kind == 'anivid') and 'video' or 'image', Name end
-        local Ok, Res = Library:SetFileBackground(Kind, Name)
-        return Ok, Res, Name
+        return false, Res
     end
+    return Ok, Res, Name
+end
 
     for _, E in ipairs({ 'png', 'jpg', 'bmp' }) do
         if isfile(BG_IMG_DIR .. '/' .. Base .. '.' .. E) then return Done('img', Base .. '.' .. E) end
@@ -5398,7 +5404,7 @@ function Library:SetUrlBackground(Url, NoApply)
     local Name = Base .. '.' .. Ext
     local Ok, E = pcall(writefile, (Kind == 'anivid' and BG_VID_DIR or BG_IMG_DIR) .. '/' .. Name, Data)
     if not Ok then return false, 'Không ghi được file: ' .. tostring(E) end
-    return Done(Kind, Name)
+return Done(Kind, Name, true)
 end
 
 -- danh sách file nền có sẵn. Kind: 'img' hoặc 'anivid'. Tự tạo thư mục nếu chưa có.
