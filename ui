@@ -6758,7 +6758,6 @@ SliderNumber.Text = FmtVal(CurrentValue)
                         Text = '',
                         TextColor3 = Theme.PrimaryTextColor,
                         TextSize = 14,
-                        TextScaled = true,          -- chữ tự thu nhỏ khi dài
                         TextWrapped = true,         -- tự xuống dòng
                         MultiLine = true,
                         ClearTextOnFocus = false,
@@ -6784,11 +6783,11 @@ SliderNumber.Text = FmtVal(CurrentValue)
                             PaddingTop = UDim.new(0, 4),
                             PaddingBottom = UDim.new(0, 4)
                         }),
-                        Utility:Create('UITextSizeConstraint', {
-                            Name = Name..'TextAreaSizeLimit',
-                            MaxTextSize = 14,       -- chữ bình thường
-                            MinTextSize = 6         -- thu nhỏ tối đa
-                        })
+                        -- Utility:Create('UITextSizeConstraint', {
+                        --     Name = Name..'TextAreaSizeLimit',
+                        --     MaxTextSize = 14,       -- chữ bình thường
+                        --     MinTextSize = 6         -- thu nhỏ tối đa
+                        -- })
                     })
                 })
 
@@ -6796,6 +6795,27 @@ SliderNumber.Text = FmtVal(CurrentValue)
                 local Area = Holder[Name..'TextArea']
 
                 UpdateSectionSize()
+local MaxHeight = Height * 2.5
+local function Fit()
+    pcall(function()
+        local Txt, W, PadY = Area.Text, 384, 8
+        local Size = 14
+        local H = TextService:GetTextSize(Txt, Size, Enum.Font.Gotham, Vector2.new(W, math.huge)).Y + PadY
+        local BoxH = math.clamp(H, Height, MaxHeight)
+        if H > MaxHeight then
+            while Size > 6 do
+                Size = Size - 1
+                H = TextService:GetTextSize(Txt, Size, Enum.Font.Gotham, Vector2.new(W, math.huge)).Y + PadY
+                if H <= MaxHeight then break end
+            end
+        end
+        Area.TextSize = Size
+        Area.Size = UDim2.new(0, 396, 0, BoxH)
+        Holder.Size = UDim2.new(0, 410, 0, BoxH + 36)
+    end)
+end
+Area:GetPropertyChangedSignal('Text'):Connect(Fit)
+Fit()
 
                 if not ImprovePerformance then
                     task.spawn(function()
