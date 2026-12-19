@@ -5223,7 +5223,7 @@ local VID_CONV = { mov = true, m4v = true, mkv = true }     -- copy sang đuôi 
 
 local function EnsureBgDirs()
     if not (isfolder and makefolder) then return false end
-    for _, P in ipairs({ 'BB', 'BB/bg', BG_ROOT, BG_IMG_DIR, BG_VID_DIR }) do
+    for _, P in ipairs({ 'BB', BG_ROOT, BG_IMG_DIR, BG_VID_DIR }) do
         if not isfolder(P) then pcall(makefolder, P) end
     end
     return true
@@ -5441,7 +5441,30 @@ function Library:DeleteBackground(Kind, Name)
     end
     return true
 end
-
+function Library:PreviewUrlBackground(Url)
+    if not (getcustomasset and writefile) then return false, 'Executor thiếu getcustomasset/writefile' end
+    Url = tostring(Url or ''):gsub('^%s+', ''):gsub('%s+$', '')
+    if Url == '' then return false, 'Chưa có link' end
+    local Data, Err = Download(Url)
+    if not Data then return false, 'Tải lỗi: ' .. tostring(Err) end
+    local Ext, K = SniffFile(Data)
+    if not Ext then return false, 'Không nhận ra file (link có thể là trang web, cần link trực tiếp tới file)' end
+    if K == 'no' then return false, Ext:upper() .. ' Roblox không hiển thị được. Dùng PNG/JPG hoặc MP4/WEBM' end
+    EnsureBgDirs()
+    local Path = 'BB/_bgpv' .. #Data .. '.' .. Ext
+    local Ok, E = pcall(writefile, Path, Data)
+    if not Ok then return false, 'Không ghi được file tạm: ' .. tostring(E) end
+    local OkA, A = pcall(getcustomasset, Path)
+    if not (OkA and A) then
+        pcall(delfile, Path)
+        return false, 'getcustomasset lỗi: ' .. tostring(A) .. ' (' .. math.floor(#Data / 1024) .. ' KB)'
+    end
+    PendingFile = nil
+    local R1, R2 = ShowBackground(A, K)
+    if Library._PV and Library._PV ~= Path and delfile then pcall(delfile, Library._PV) end
+    Library._PV = Path
+    return R1, R2
+end
 -- đặt nền từ file có sẵn. Kind: 'img' | 'anivid', Name: tên file trong thư mục đó
 function Library:SetFileBackground(Kind, Name)
     if not (getcustomasset and readfile and isfile and writefile) then
@@ -5470,7 +5493,7 @@ function Library:SetFileBackground(Kind, Name)
     -- copy sang tên ngắn + đúng đuôi: nhiều executor lỗi "Failed to publish asset file" với tên dài/lạ
     local Key = #Data
     for I = 1, #Name do Key = (Key * 31 + Name:byte(I)) % 4294967291 end
-    local Short = 'BB/bg/p' .. Key .. '.' .. Ext
+    local Short = 'BB/_bg' .. Key .. '.' .. Ext
     local Errs = {}
     if pcall(writefile, Short, Data) then
         local OkA, A = pcall(getcustomasset, Short)
@@ -6656,19 +6679,22 @@ SliderNumber.Text = FmtVal(CurrentValue)
                 end
 
                 local MaxW = tonumber(Options.MaxWidth)
+                if MaxW then Textbox.ClipsDescendants = true Textbox.TextXAlignment = Enum.TextXAlignment.Left end
                 local function FitText(Txt)
                     local Str = (Txt ~= nil and Txt ~= '') and Txt or Placeholder
                     local Limit = MaxW and 10000 or 410
-                    local W = TextService:GetTextSize(Str, 14, Enum.Font.Gotham, Vector2.new(Limit, 40)).X
                     local Fs = 14
-                    if MaxW and W + 10 > MaxW then
-                        Fs = math.max(8, math.floor(14 * (MaxW - 10) / W))
-                        W = MaxW - 10
+                    local W
+                    while true do
+                        W = TextService:GetTextSize(Str, Fs, Enum.Font.Gotham, Vector2.new(Limit, 40)).X
+                        if not MaxW or W + 14 <= MaxW or Fs <= 8 then break end
+                        Fs = Fs - 1
                     end
+                    if MaxW and W + 14 > MaxW then W = MaxW - 14 end
                     Textbox.TextSize = Fs
                     Utility:Tween(Textbox, {Size = UDim2.new(0, math.max(50, W + 10), 0, 25)}, 0.25)
                 end
-                FitText(StartText)
+                FitText(StartText)               
 
                 Textbox.Focused:Connect(function()
                     Hovering = true
