@@ -5192,24 +5192,75 @@ BuildSearchBar()
 
 
 local VideoBg
-function Library:SetVideoBackground(Url)
-    if VideoBg then VideoBg:Destroy() VideoBg = nil end
-    if not Url or Url == '' then return false end
-    if not (getcustomasset and writefile and isfolder) then return false end
+
+-- nhận dạng file thật bằng vài byte đầu (không tin đuôi file trong link)
+local function SniffFile(D)
+    local H = D:sub(1, 16)
+    if H:sub(1, 4) == '\137PNG' then return 'png', 'image' end
+    if H:sub(1, 2) == '\255\216' then return 'jpg', 'image' end
+    if H:sub(1, 2) == 'BM' then return 'bmp', 'image' end
+    if H:sub(1, 4) == 'GIF8' then return 'gif', 'no' end
+    if H:sub(1, 4) == 'RIFF' and H:sub(9, 12) == 'WEBP' then return 'webp', 'no' end
+    if H:sub(5, 8) == 'ftyp' then return 'mp4', 'video' end            -- mp4 / mov / m4v
+    if H:sub(1, 4) == '\26\69\223\163' then return 'webm', 'video' end  -- webm / mkv
+    if H:sub(1, 4) == 'OggS' then return 'ogv', 'video' end
+    return nil
+end
+
+-- ảnh hoặc video từ link mạng làm nền. Trả về: true, 'image'|'video'  hoặc  false, 'lý do'
+-- Nên gọi trong task.spawn vì phải tải file.
+function Library:SetUrlBackground(Url)
+    Url = tostring(Url or ''):gsub('%s', '')
+    if not Url:match('^https?://') then return false, 'Link phải bắt đầu bằng http:// hoặc https://' end
+    if not (getcustomasset and writefile and readfile and isfile and isfolder and makefolder) then
+        return false, 'Executor thiếu getcustomasset/writefile'
+    end
+    if not isfolder('BB') then makefolder('BB') end
     if not isfolder('BB/bg') then makefolder('BB/bg') end
-    local Ext = Url:match('%.(%w+)$') or 'mp4'
-    local Path = 'BB/bg/bg.' .. Ext
-    local Ok = pcall(function() writefile(Path, game:HttpGet(Url)) end)
-    if not Ok then return false end
-    VideoBg = Utility:Create('VideoFrame', {
-        Name = 'BackgroundVideo', Parent = Main,
-        BackgroundTransparency = 1, BorderSizePixel = 0,
-        Size = UDim2.new(1, 0, 1, 0), ZIndex = 0,
-        Looped = true, Volume = 0,
-        Video = getcustomasset(Path)
-    }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }) })
-    VideoBg:Play()
-    return true
+
+    -- cache theo link: lần sau không tải lại
+    local Key = 0
+    for I = 1, #Url do Key = (Key * 31 + Url:byte(I)) % 4294967291 end
+    local Base = 'BB/bg/u' .. Key
+    local Path, Kind
+    for _, E in ipairs({ 'png', 'jpg', 'bmp', 'mp4', 'webm', 'ogv' }) do
+        if isfile(Base .. '.' .. E) then
+            Path = Base .. '.' .. E
+            Kind = (E == 'mp4' or E == 'webm' or E == 'ogv') and 'video' or 'image'
+            break
+        end
+    end
+    if not Path then
+        local Ok, Data = pcall(function() return game:HttpGet(Url) end)
+        if not Ok or type(Data) ~= 'string' or #Data < 100 then return false, 'Không tải được link này' end
+        local Ext, K = SniffFile(Data)
+        if not Ext then return false, 'Không nhận ra định dạng file' end
+        if K == 'no' then
+            return false, Ext:upper() .. ' Roblox không hiển thị được. Dùng PNG/JPG (ảnh) hoặc MP4/WEBM (video)'
+        end
+        Path, Kind = Base .. '.' .. Ext, K
+        writefile(Path, Data)
+    end
+
+    local Asset = getcustomasset(Path)
+    if VideoBg then VideoBg:Destroy() VideoBg = nil end
+
+    if Kind == 'image' then
+        if not BackgroundImage or not BackgroundImage.Parent then Library:SetBackground('1', 0.35) end
+        if not BackgroundImage then return false, 'Không tạo được nền' end
+        BackgroundImage.Image = Asset
+    else
+        if BackgroundImage then BackgroundImage.Image = '' end
+        VideoBg = Utility:Create('VideoFrame', {
+            Name = 'BackgroundVideo', Parent = Main,
+            BackgroundTransparency = 1, BorderSizePixel = 0,
+            Size = UDim2.new(1, 0, 1, 0), ZIndex = 0,
+            Looped = true, Volume = 0, Video = Asset
+        }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5), Name = 'BackgroundVideoCorner' }) })
+        VideoBg:Play()
+        Library:SetTransparency(0.35, true)       -- khối màu đặc phải trong suốt mới thấy video
+    end
+    return true, Kind
 end
 
 ------------------
@@ -5263,6 +5314,7 @@ end
 
 
     function Library:RemoveBackground()
+        if VideoBg then VideoBg:Destroy() VideoBg = nil end
         if BackgroundImage then
             BackgroundImage:Destroy()
             BackgroundImage = nil
