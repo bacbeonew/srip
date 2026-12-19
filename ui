@@ -5191,9 +5191,25 @@ BuildSearchBar()
     end
 
 
+------------------
 local VideoBg
 
--- nhận dạng file thật bằng vài byte đầu (không tin đuôi file trong link)
+-- thư mục nền có sẵn (không cần link): BB/background/img  và  BB/background/anivid
+local BG_ROOT = 'BB/background'
+local BG_IMG_DIR, BG_VID_DIR = BG_ROOT .. '/img', BG_ROOT .. '/anivid'
+local IMG_EXT = { png = true, jpg = true, jpeg = true, bmp = true }
+local VID_EXT = { mp4 = true, webm = true, ogv = true }
+local VID_CONV = { mov = true, m4v = true, mkv = true }     -- copy sang đuôi Roblox đọc được
+
+local function EnsureBgDirs()
+    if not (isfolder and makefolder) then return false end
+    for _, P in ipairs({ 'BB', 'BB/bg', BG_ROOT, BG_IMG_DIR, BG_VID_DIR }) do
+        if not isfolder(P) then pcall(makefolder, P) end
+    end
+    return true
+end
+
+-- nhận dạng file thật bằng vài byte đầu (không tin đuôi file)
 local function SniffFile(D)
     local H = D:sub(1, 16)
     if H:sub(1, 4) == '\137PNG' then return 'png', 'image' end
@@ -5207,16 +5223,62 @@ local function SniffFile(D)
     return nil
 end
 
+-- đặt ảnh/video (đã là asset) làm nền
+local function ShowBackground(Asset, Kind)
+    if VideoBg then VideoBg:Destroy() VideoBg = nil end
+    if Kind == 'image' then
+        if not BackgroundImage or not BackgroundImage.Parent then Library:SetBackground('1', 0.35) end
+        if not BackgroundImage then return false, 'Không tạo được nền' end
+        BackgroundImage.Image = Asset
+    else
+        if BackgroundImage then BackgroundImage.Image = '' end
+        local Ok, Err = pcall(function()
+            VideoBg = Utility:Create('VideoFrame', {
+                Name = 'BackgroundVideo', Parent = Main,
+                BackgroundTransparency = 1, BorderSizePixel = 0,
+                Size = UDim2.new(1, 0, 1, 0), ZIndex = 0,
+                Looped = true, Volume = 0, Video = Asset
+            }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5), Name = 'BackgroundVideoCorner' }) })
+        end)
+        if not Ok then return false, 'Tạo VideoFrame lỗi: ' .. tostring(Err) end
+        pcall(function() VideoBg:Play() end)
+        Library:SetTransparency(0.35, true)       -- khối màu đặc phải trong suốt mới thấy video
+    end
+    return true, Kind
+end
+
+-- tải file: thử request (giả trình duyệt) trước, rồi HttpGet. Trả về Data hoặc nil, 'lý do'
+local function Download(Url)
+    local Errs = {}
+    local Req = (syn and syn.request) or request or http_request or (http and http.request)
+    if Req then
+        local Ok, R = pcall(Req, {
+            Url = Url, Method = 'GET',
+            Headers = {
+                ['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+                ['Accept'] = 'image/*,video/*,*/*'
+            }
+        })
+        if Ok and type(R) == 'table' and type(R.Body) == 'string' and #R.Body > 100 and (R.StatusCode or 200) < 300 then
+            return R.Body
+        end
+        Errs[#Errs + 1] = 'request: ' .. (Ok and ('HTTP ' .. tostring(type(R) == 'table' and R.StatusCode or R)) or tostring(R))
+    end
+    local Ok, D = pcall(function() return game:HttpGet(Url) end)
+    if Ok and type(D) == 'string' and #D > 100 then return D end
+    Errs[#Errs + 1] = 'HttpGet: ' .. tostring(D)
+    return nil, table.concat(Errs, ' | ')
+end
+
 -- ảnh hoặc video từ link mạng làm nền. Trả về: true, 'image'|'video'  hoặc  false, 'lý do'
 -- Nên gọi trong task.spawn vì phải tải file.
 function Library:SetUrlBackground(Url)
     Url = tostring(Url or ''):gsub('%s', '')
     if not Url:match('^https?://') then return false, 'Link phải bắt đầu bằng http:// hoặc https://' end
-    if not (getcustomasset and writefile and readfile and isfile and isfolder and makefolder) then
+    if not (getcustomasset and writefile and readfile and isfile) then
         return false, 'Executor thiếu getcustomasset/writefile'
     end
-    if not isfolder('BB') then makefolder('BB') end
-    if not isfolder('BB/bg') then makefolder('BB/bg') end
+    EnsureBgDirs()
 
     -- cache theo link: lần sau không tải lại
     local Key = 0
@@ -5226,43 +5288,75 @@ function Library:SetUrlBackground(Url)
     for _, E in ipairs({ 'png', 'jpg', 'bmp', 'mp4', 'webm', 'ogv' }) do
         if isfile(Base .. '.' .. E) then
             Path = Base .. '.' .. E
-            Kind = (E == 'mp4' or E == 'webm' or E == 'ogv') and 'video' or 'image'
+            Kind = VID_EXT[E] and 'video' or 'image'
             break
         end
     end
     if not Path then
-        local Ok, Data = pcall(function() return game:HttpGet(Url) end)
-        if not Ok or type(Data) ~= 'string' or #Data < 100 then return false, 'Không tải được link này' end
+        local Data, Err = Download(Url)
+        if not Data then return false, 'Không tải được link: ' .. tostring(Err) end
         local Ext, K = SniffFile(Data)
-        if not Ext then return false, 'Không nhận ra định dạng file' end
+        if not Ext then
+            return false, 'Không nhận ra định dạng. Server trả về: ' .. Data:sub(1, 40):gsub('[^%g ]', '.')
+        end
         if K == 'no' then
             return false, Ext:upper() .. ' Roblox không hiển thị được. Dùng PNG/JPG (ảnh) hoặc MP4/WEBM (video)'
         end
         Path, Kind = Base .. '.' .. Ext, K
-        writefile(Path, Data)
+        local Ok, E = pcall(writefile, Path, Data)
+        if not Ok then return false, 'Không ghi được file: ' .. tostring(E) end
     end
 
-    local Asset = getcustomasset(Path)
-    if VideoBg then VideoBg:Destroy() VideoBg = nil end
-
-    if Kind == 'image' then
-        if not BackgroundImage or not BackgroundImage.Parent then Library:SetBackground('1', 0.35) end
-        if not BackgroundImage then return false, 'Không tạo được nền' end
-        BackgroundImage.Image = Asset
-    else
-        if BackgroundImage then BackgroundImage.Image = '' end
-        VideoBg = Utility:Create('VideoFrame', {
-            Name = 'BackgroundVideo', Parent = Main,
-            BackgroundTransparency = 1, BorderSizePixel = 0,
-            Size = UDim2.new(1, 0, 1, 0), ZIndex = 0,
-            Looped = true, Volume = 0, Video = Asset
-        }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5), Name = 'BackgroundVideoCorner' }) })
-        VideoBg:Play()
-        Library:SetTransparency(0.35, true)       -- khối màu đặc phải trong suốt mới thấy video
-    end
-    return true, Kind
+    local Ok, Asset = pcall(getcustomasset, Path)
+    if not Ok or not Asset then return false, 'getcustomasset lỗi: ' .. tostring(Asset) end
+    return ShowBackground(Asset, Kind)
 end
 
+-- danh sách file nền có sẵn. Kind: 'img' hoặc 'anivid'. Tự tạo thư mục nếu chưa có.
+function Library:ListBackgrounds(Kind)
+    local Out = {}
+    if not (EnsureBgDirs() and listfiles) then return Out end
+    local Video = Kind == 'anivid'
+    local Ok, Files = pcall(listfiles, Video and BG_VID_DIR or BG_IMG_DIR)
+    if not Ok or type(Files) ~= 'table' then return Out end
+    for _, F in ipairs(Files) do
+        local Name = tostring(F):gsub('\\', '/'):match('([^/]+)$')
+        local Ext = Name and Name:match('%.(%w+)$')
+        Ext = Ext and Ext:lower()
+        if Ext and ((Video and (VID_EXT[Ext] or VID_CONV[Ext])) or (not Video and IMG_EXT[Ext])) then
+            Out[#Out + 1] = Name
+        end
+    end
+    table.sort(Out)
+    return Out
+end
+
+-- đặt nền từ file có sẵn. Kind: 'img' | 'anivid', Name: tên file trong thư mục đó
+function Library:SetFileBackground(Kind, Name)
+    if not (getcustomasset and readfile and isfile and writefile) then
+        return false, 'Executor thiếu getcustomasset/readfile'
+    end
+    EnsureBgDirs()
+    Name = tostring(Name or '')
+    local Video = Kind == 'anivid'
+    local Path = (Video and BG_VID_DIR or BG_IMG_DIR) .. '/' .. Name
+    if not isfile(Path) then return false, 'Không thấy file: ' .. Path end
+    local Ext = (Name:match('%.(%w+)$') or ''):lower()
+
+    if Video and not VID_EXT[Ext] then            -- mov / m4v / mkv: copy sang .mp4 / .webm
+        local Ok, Data = pcall(readfile, Path)
+        if not Ok then return false, 'Không đọc được file' end
+        local E2, K2 = SniffFile(Data)
+        if K2 ~= 'video' then return false, 'Roblox không phát được video này (cần MP4 hoặc WEBM)' end
+        Path = 'BB/bg/conv_' .. Name:gsub('%W', '_') .. '.' .. E2
+        local OkW, ErrW = pcall(writefile, Path, Data)
+        if not OkW then return false, 'Không ghi được file: ' .. tostring(ErrW) end
+    end
+
+    local Ok, Asset = pcall(getcustomasset, Path)
+    if not Ok or not Asset then return false, 'getcustomasset lỗi: ' .. tostring(Asset) end
+    return ShowBackground(Asset, Video and 'video' or 'image')
+end
 ------------------
 
 -- local BackgroundScale = 100 local BackgroundMode = 'Crop'
