@@ -5270,7 +5270,8 @@ local function Download(Url)
     return nil, table.concat(Errs, ' | ')
 end
 
--- ảnh hoặc video từ link mạng làm nền. Trả về: true, 'image'|'video'  hoặc  false, 'lý do'
+-- ảnh hoặc video từ link mạng: tải về lưu vào BB/background/img (ảnh) hoặc BB/background/anivid (video)
+-- rồi đặt làm nền. Trả về: true, 'image'|'video', 'tên file đã lưu'  hoặc  false, 'lý do'
 -- Nên gọi trong task.spawn vì phải tải file.
 function Library:SetUrlBackground(Url)
     Url = tostring(Url or ''):gsub('%s', '')
@@ -5280,36 +5281,42 @@ function Library:SetUrlBackground(Url)
     end
     EnsureBgDirs()
 
-    -- cache theo link: lần sau không tải lại
+    -- tên file lấy từ link + mã riêng của link (cùng link thì dùng lại file, không tải lại)
     local Key = 0
     for I = 1, #Url do Key = (Key * 31 + Url:byte(I)) % 4294967291 end
-    local Base = 'BB/bg/u' .. Key
-    local Path, Kind
-    for _, E in ipairs({ 'png', 'jpg', 'bmp', 'mp4', 'webm', 'ogv' }) do
-        if isfile(Base .. '.' .. E) then
-            Path = Base .. '.' .. E
-            Kind = VID_EXT[E] and 'video' or 'image'
-            break
+    local Stem = Url:gsub('[?#].*$', ''):match('([^/]+)$') or ''
+    Stem = Stem:gsub('%.%w+$', ''):gsub('[^%w%-_]', '_'):sub(1, 40)
+    if Stem == '' then Stem = 'url' end
+    local Base = Stem .. '-' .. Key
+
+    for _, E in ipairs({ 'png', 'jpg', 'bmp' }) do
+        if isfile(BG_IMG_DIR .. '/' .. Base .. '.' .. E) then
+            local Ok, Res = Library:SetFileBackground('img', Base .. '.' .. E)
+            return Ok, Res, Base .. '.' .. E
         end
     end
-    if not Path then
-        local Data, Err = Download(Url)
-        if not Data then return false, 'Không tải được link: ' .. tostring(Err) end
-        local Ext, K = SniffFile(Data)
-        if not Ext then
-            return false, 'Không nhận ra định dạng. Server trả về: ' .. Data:sub(1, 40):gsub('[^%g ]', '.')
+    for _, E in ipairs({ 'mp4', 'webm', 'ogv' }) do
+        if isfile(BG_VID_DIR .. '/' .. Base .. '.' .. E) then
+            local Ok, Res = Library:SetFileBackground('anivid', Base .. '.' .. E)
+            return Ok, Res, Base .. '.' .. E
         end
-        if K == 'no' then
-            return false, Ext:upper() .. ' Roblox không hiển thị được. Dùng PNG/JPG (ảnh) hoặc MP4/WEBM (video)'
-        end
-        Path, Kind = Base .. '.' .. Ext, K
-        local Ok, E = pcall(writefile, Path, Data)
-        if not Ok then return false, 'Không ghi được file: ' .. tostring(E) end
     end
 
-    local Ok, Asset = pcall(getcustomasset, Path)
-    if not Ok or not Asset then return false, 'getcustomasset lỗi: ' .. tostring(Asset) end
-    return ShowBackground(Asset, Kind)
+    local Data, Err = Download(Url)
+    if not Data then return false, 'Không tải được link: ' .. tostring(Err) end
+    local Ext, K = SniffFile(Data)
+    if not Ext then
+        return false, 'Không nhận ra định dạng. Server trả về: ' .. Data:sub(1, 40):gsub('[^%g ]', '.')
+    end
+    if K == 'no' then
+        return false, Ext:upper() .. ' Roblox không hiển thị được. Dùng PNG/JPG (ảnh) hoặc MP4/WEBM (video)'
+    end
+    local Kind = (K == 'video') and 'anivid' or 'img'
+    local Name = Base .. '.' .. Ext
+    local Ok, E = pcall(writefile, (Kind == 'anivid' and BG_VID_DIR or BG_IMG_DIR) .. '/' .. Name, Data)
+    if not Ok then return false, 'Không ghi được file: ' .. tostring(E) end
+    local Ok2, Res = Library:SetFileBackground(Kind, Name)
+    return Ok2, Res, Name
 end
 
 -- danh sách file nền có sẵn. Kind: 'img' hoặc 'anivid'. Tự tạo thư mục nếu chưa có.
@@ -5341,21 +5348,35 @@ function Library:SetFileBackground(Kind, Name)
     local Video = Kind == 'anivid'
     local Path = (Video and BG_VID_DIR or BG_IMG_DIR) .. '/' .. Name
     if not isfile(Path) then return false, 'Không thấy file: ' .. Path end
-    local Ext = (Name:match('%.(%w+)$') or ''):lower()
 
-    if Video and not VID_EXT[Ext] then            -- mov / m4v / mkv: copy sang .mp4 / .webm
-        local Ok, Data = pcall(readfile, Path)
-        if not Ok then return false, 'Không đọc được file' end
-        local E2, K2 = SniffFile(Data)
-        if K2 ~= 'video' then return false, 'Roblox không phát được video này (cần MP4 hoặc WEBM)' end
-        Path = 'BB/bg/conv_' .. Name:gsub('%W', '_') .. '.' .. E2
-        local OkW, ErrW = pcall(writefile, Path, Data)
-        if not OkW then return false, 'Không ghi được file: ' .. tostring(ErrW) end
+    if not Video then                              -- ảnh: thử thẳng trước
+        local OkA, A = pcall(getcustomasset, Path)
+        if OkA and A then return ShowBackground(A, 'image') end
     end
 
-    local Ok, Asset = pcall(getcustomasset, Path)
-    if not Ok or not Asset then return false, 'getcustomasset lỗi: ' .. tostring(Asset) end
-    return ShowBackground(Asset, Video and 'video' or 'image')
+    local Ok, Data = pcall(readfile, Path)
+    if not Ok or type(Data) ~= 'string' or #Data < 100 then return false, 'Không đọc được file' end
+    local Ext, K = SniffFile(Data)
+    if not Ext then return false, 'Không nhận ra định dạng file' end
+    if K == 'no' then return false, Ext:upper() .. ' Roblox không hiển thị được. Dùng PNG/JPG hoặc MP4/WEBM' end
+    if (K == 'video') ~= Video then
+        return false, 'File này là ' .. K .. ', hãy bỏ vào thư mục ' .. (K == 'video' and 'anivid' or 'img')
+    end
+
+    -- copy sang tên ngắn + đúng đuôi: nhiều executor lỗi "Failed to publish asset file" với tên dài/lạ
+    local Key = #Data
+    for I = 1, #Name do Key = (Key * 31 + Name:byte(I)) % 4294967291 end
+    local Short = 'BB/bg/p' .. Key .. '.' .. Ext
+    local Errs = {}
+    if pcall(writefile, Short, Data) then
+        local OkA, A = pcall(getcustomasset, Short)
+        if OkA and A then return ShowBackground(A, K) end
+        Errs[#Errs + 1] = tostring(A)
+    end
+    local OkB, B = pcall(getcustomasset, Path)
+    if OkB and B then return ShowBackground(B, K) end
+    Errs[#Errs + 1] = tostring(B)
+    return false, 'getcustomasset lỗi: ' .. table.concat(Errs, ' | ') .. '  (file ' .. math.floor(#Data / 1024) .. ' KB)'
 end
 ------------------
 
