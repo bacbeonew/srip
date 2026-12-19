@@ -1798,13 +1798,31 @@ local function ApplyThemeData(Data)
 
     -- nền (file theme cũ không có Bg thì giữ nguyên nền hiện tại)
     if type(Data.Bg) == 'table' then
-        if Data.Bg.Id and Data.Bg.Id ~= '' then
-            Library:SetBackgroundMode(Data.Bg.Mode)
+        local F = Data.Bg.File
+        if type(F) == 'table' and F.Kind and F.Name then
+            local Path = 'BB/background/' .. (F.Kind == 'anivid' and 'anivid/' or 'img/') .. F.Name
+            if isfile(Path) then
+                local Ok, Res = Library:SetFileBackground(F.Kind, F.Name)
+                if not Ok then Library:CreateBadNotification('Theme', 'Nền: ' .. tostring(Res), 6) end
+            elseif F.Url and F.Url ~= '' then          -- máy thiếu file: tải lại từ link
+                task.spawn(function()
+                    local Ok = Library:SetUrlBackground(F.Url)
+                    if Ok then
+                        Library:SetBackgroundMode(Data.Bg.Mode)
+                        Library:SetBackgroundSize(Data.Bg.Scale)
+                    end
+                end)
+            else
+                Library:CreateBadNotification('Theme', 'Thiếu file nền: ' .. F.Name, 6)
+            end
+        elseif Data.Bg.Id and Data.Bg.Id ~= '' then
+            Library:RemoveBackground()
             Library:SetBackground(Data.Bg.Id)
-            Library:SetBackgroundSize(Data.Bg.Scale)
         else
             Library:RemoveBackground()
         end
+        Library:SetBackgroundMode(Data.Bg.Mode)
+        Library:SetBackgroundSize(Data.Bg.Scale)
     end
 
     -- độ trong: áp sau nền vì SetBackground / RemoveBackground có đặt lại độ trong
@@ -5155,6 +5173,7 @@ BuildSearchBar()
 
     local BackgroundImage
     local BackgroundId        -- ID ảnh nền đang dùng (để lưu vào theme)
+    local BackgroundFile      -- { Kind, Name, Url } nếu nền đang là file trong BB/background
     function Library:SetBackground(Id, PanelTransparency)
         local ImageId = tostring(Id or ''):match('%d+')
         if not ImageId then
@@ -5182,6 +5201,7 @@ BuildSearchBar()
 
         BackgroundImage.Image = 'rbxassetid://'..ImageId
         BackgroundId = ImageId
+        BackgroundFile = nil
         -- sidebar, tab, nút... là khối màu đặc nên phải làm trong suốt thì mới thấy ảnh
         if PanelTransparency or First then
             Library:SetTransparency(PanelTransparency or 0.35, true)
@@ -5192,8 +5212,8 @@ BuildSearchBar()
 
 
 ------------------
-local VideoBg
 
+local VideoBg, PendingFile
 -- thư mục nền có sẵn (không cần link): BB/background/img  và  BB/background/anivid
 local BG_ROOT = 'BB/background'
 local BG_IMG_DIR, BG_VID_DIR = BG_ROOT .. '/img', BG_ROOT .. '/anivid'
@@ -5244,6 +5264,7 @@ local function ShowBackground(Asset, Kind)
         pcall(function() VideoBg:Play() end)
         Library:SetTransparency(0.35, true)       -- khối màu đặc phải trong suốt mới thấy video
     end
+    BackgroundFile, PendingFile, BackgroundId = PendingFile, nil, nil
     return true, Kind
 end
 
@@ -5273,7 +5294,52 @@ end
 -- ảnh hoặc video từ link mạng: tải về lưu vào BB/background/img (ảnh) hoặc BB/background/anivid (video)
 -- rồi đặt làm nền. Trả về: true, 'image'|'video', 'tên file đã lưu'  hoặc  false, 'lý do'
 -- Nên gọi trong task.spawn vì phải tải file.
-function Library:SetUrlBackground(Url)
+-- nhớ link gốc của từng file nền (để theme tải lại được nếu máy thiếu file)
+local BG_URLS_FILE = 'BB/background/_urls.json'
+local BgUrlMap = {}
+pcall(function()
+    if isfile and isfile(BG_URLS_FILE) then
+        local T = HttpService:JSONDecode(readfile(BG_URLS_FILE))
+        if type(T) == 'table' then BgUrlMap = T end
+    end
+end)
+local function SaveUrlMap()
+    pcall(function() if writefile then writefile(BG_URLS_FILE, HttpService:JSONEncode(BgUrlMap)) end end)
+end
+
+-- link là trang web: dò link video / ảnh og:image bên trong
+local function ExtractMedia(Html, Base)
+    local Found, Seen = {}, {}
+    Html = Html:gsub('\\/', '/'):gsub('\\u0026', '&'):gsub('&amp;', '&')
+    local function Add(U)
+        if #Found >= 8 or Seen[U] then return end
+        Seen[U] = true
+        Found[#Found + 1] = U
+    end
+    local function Abs(U)
+        if U:sub(1, 2) == '//' then return 'https:' .. U end
+        if U:sub(1, 1) == '/' then
+            local Host = Base:match('^(https?://[^/]+)')
+            return Host and (Host .. U) or nil
+        end
+        if U:match('^https?://') then return U end
+    end
+    for U in Html:gmatch("https?://[^\"'%s<>%)\\]+") do
+        local P = U:lower():gsub('[?#].*$', '')
+        if P:match('%.mp4$') or P:match('%.webm$') or P:match('%.ogv$') then Add(U) end
+    end
+    for _, Pat in ipairs({ 'og:image[^>]-content=["\']([^"\']+)', 'content=["\']([^"\']+)["\'][^>]-og:image' }) do
+        for U in Html:gmatch(Pat) do
+            local A = Abs(U)
+            if A then Add(A) end
+        end
+    end
+    return Found
+end
+
+-- NoApply = true: chỉ tải về lưu vào BB/background/img hoặc anivid, KHÔNG đặt nền
+-- trả về: ok, 'image'|'video', 'tên file'   hoặc   false, 'lý do'
+function Library:SetUrlBackground(Url, NoApply)
     Url = tostring(Url or ''):gsub('%s', '')
     if not Url:match('^https?://') then return false, 'Link phải bắt đầu bằng http:// hoặc https://' end
     if not (getcustomasset and writefile and readfile and isfile) then
@@ -5281,7 +5347,6 @@ function Library:SetUrlBackground(Url)
     end
     EnsureBgDirs()
 
-    -- tên file lấy từ link + mã riêng của link (cùng link thì dùng lại file, không tải lại)
     local Key = 0
     for I = 1, #Url do Key = (Key * 31 + Url:byte(I)) % 4294967291 end
     local Stem = Url:gsub('[?#].*$', ''):match('([^/]+)$') or ''
@@ -5289,21 +5354,39 @@ function Library:SetUrlBackground(Url)
     if Stem == '' then Stem = 'url' end
     local Base = Stem .. '-' .. Key
 
+    local function Done(Kind, Name)
+        BgUrlMap[Name] = Url
+        SaveUrlMap()
+        if NoApply then return true, (Kind == 'anivid') and 'video' or 'image', Name end
+        local Ok, Res = Library:SetFileBackground(Kind, Name)
+        return Ok, Res, Name
+    end
+
     for _, E in ipairs({ 'png', 'jpg', 'bmp' }) do
-        if isfile(BG_IMG_DIR .. '/' .. Base .. '.' .. E) then
-            local Ok, Res = Library:SetFileBackground('img', Base .. '.' .. E)
-            return Ok, Res, Base .. '.' .. E
-        end
+        if isfile(BG_IMG_DIR .. '/' .. Base .. '.' .. E) then return Done('img', Base .. '.' .. E) end
     end
     for _, E in ipairs({ 'mp4', 'webm', 'ogv' }) do
-        if isfile(BG_VID_DIR .. '/' .. Base .. '.' .. E) then
-            local Ok, Res = Library:SetFileBackground('anivid', Base .. '.' .. E)
-            return Ok, Res, Base .. '.' .. E
-        end
+        if isfile(BG_VID_DIR .. '/' .. Base .. '.' .. E) then return Done('anivid', Base .. '.' .. E) end
     end
 
     local Data, Err = Download(Url)
     if not Data then return false, 'Không tải được link: ' .. tostring(Err) end
+
+    if not SniffFile(Data) then
+        local Head = Data:sub(1, 300):lower()
+        if Head:find('<!doctype', 1, true) or Head:find('<html', 1, true) then
+            local Got
+            for _, U in ipairs(ExtractMedia(Data, Url)) do
+                local D2 = Download(U)
+                if D2 and SniffFile(D2) then Got = D2 break end
+            end
+            if not Got then
+                return false, 'Link này là TRANG WEB, không phải file. Hãy chuột phải vào video/ảnh > Copy link (đuôi .mp4 .webm .png .jpg)'
+            end
+            Data = Got
+        end
+    end
+
     local Ext, K = SniffFile(Data)
     if not Ext then
         return false, 'Không nhận ra định dạng. Server trả về: ' .. Data:sub(1, 40):gsub('[^%g ]', '.')
@@ -5315,8 +5398,7 @@ function Library:SetUrlBackground(Url)
     local Name = Base .. '.' .. Ext
     local Ok, E = pcall(writefile, (Kind == 'anivid' and BG_VID_DIR or BG_IMG_DIR) .. '/' .. Name, Data)
     if not Ok then return false, 'Không ghi được file: ' .. tostring(E) end
-    local Ok2, Res = Library:SetFileBackground(Kind, Name)
-    return Ok2, Res, Name
+    return Done(Kind, Name)
 end
 
 -- danh sách file nền có sẵn. Kind: 'img' hoặc 'anivid'. Tự tạo thư mục nếu chưa có.
@@ -5348,7 +5430,7 @@ function Library:SetFileBackground(Kind, Name)
     local Video = Kind == 'anivid'
     local Path = (Video and BG_VID_DIR or BG_IMG_DIR) .. '/' .. Name
     if not isfile(Path) then return false, 'Không thấy file: ' .. Path end
-
+    PendingFile = { Kind = Kind, Name = Name, Url = BgUrlMap[Name] }
     if not Video then                              -- ảnh: thử thẳng trước
         local OkA, A = pcall(getcustomasset, Path)
         if OkA and A then return ShowBackground(A, 'image') end
@@ -5415,8 +5497,11 @@ function Library:SetBackgroundMode(Mode)
 end
 
 
+-- function Library:GetBackgroundInfo()
+--     return { Id = BackgroundId or '', Scale = BackgroundScale, Mode = BackgroundMode }
+-- end
 function Library:GetBackgroundInfo()
-    return { Id = BackgroundId or '', Scale = BackgroundScale, Mode = BackgroundMode }
+    return { Id = BackgroundId or '', Scale = BackgroundScale, Mode = BackgroundMode, File = BackgroundFile }
 end
 
 -----------------
@@ -5429,6 +5514,7 @@ end
 
 
     function Library:RemoveBackground()
+        BackgroundFile = nil
         if VideoBg then VideoBg:Destroy() VideoBg = nil end
         if BackgroundImage then
             BackgroundImage:Destroy()
