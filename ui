@@ -5426,6 +5426,22 @@ function Library:ListBackgrounds(Kind)
     return Out
 end
 
+function Library:DeleteBackground(Kind, Name)
+    if not delfile then return false, 'Executor thiếu delfile' end
+    Name = tostring(Name or '')
+    if Name == '' then return false, 'Chưa chọn file' end
+    local Path = (Kind == 'anivid' and BG_VID_DIR or BG_IMG_DIR) .. '/' .. Name
+    if not (isfile and isfile(Path)) then return false, 'Không thấy file: ' .. Path end
+    local Ok, E = pcall(delfile, Path)
+    if not Ok then return false, tostring(E) end
+    if BgUrlMap[Name] then BgUrlMap[Name] = nil SaveUrlMap() end
+    local Info = Library:GetBackgroundInfo()
+    if Info and Info.File and Info.File.Name == Name and Info.File.Kind == Kind then
+        Library:RemoveBackground()
+    end
+    return true
+end
+
 -- đặt nền từ file có sẵn. Kind: 'img' | 'anivid', Name: tên file trong thư mục đó
 function Library:SetFileBackground(Kind, Name)
     if not (getcustomasset and readfile and isfile and writefile) then
@@ -6639,12 +6655,20 @@ SliderNumber.Text = FmtVal(CurrentValue)
                     end)
                 end
 
-                local TextSize = TextService:GetTextSize(StartText ~= '' and StartText or Placeholder, 14, Enum.Font.Gotham, Vector2.new(410, 40))
-                if TextSize.X < 50 then 
-                    Utility:Tween(Textbox, {Size = UDim2.new(0, 50, 0, 25)}, 0.25)
-                else
-                    Utility:Tween(Textbox, {Size = UDim2.new(0, TextSize.X + 10, 0, 25)}, 0.25)
+                local MaxW = tonumber(Options.MaxWidth)
+                local function FitText(Txt)
+                    local Str = (Txt ~= nil and Txt ~= '') and Txt or Placeholder
+                    local Limit = MaxW and 10000 or 410
+                    local W = TextService:GetTextSize(Str, 14, Enum.Font.Gotham, Vector2.new(Limit, 40)).X
+                    local Fs = 14
+                    if MaxW and W + 10 > MaxW then
+                        Fs = math.max(8, math.floor(14 * (MaxW - 10) / W))
+                        W = MaxW - 10
+                    end
+                    Textbox.TextSize = Fs
+                    Utility:Tween(Textbox, {Size = UDim2.new(0, math.max(50, W + 10), 0, 25)}, 0.25)
                 end
+                FitText(StartText)
 
                 Textbox.Focused:Connect(function()
                     Hovering = true
@@ -6672,13 +6696,7 @@ SliderNumber.Text = FmtVal(CurrentValue)
                     if Property == 'Text' then
                         Utility:Tween(Textbox, {TextColor3 = Theme.PrimaryTextColor}, 0.25)
 
-                        local TextSize = TextService:GetTextSize(Textbox.Text ~= '' and Textbox.Text or Placeholder, 14, Enum.Font.Gotham, Vector2.new(410, 40))
-
-                        if TextSize.X < 50 then 
-                            Utility:Tween(Textbox, {Size = UDim2.new(0, 50, 0, 25)}, 0.25)
-                        else
-                            Utility:Tween(Textbox, {Size = UDim2.new(0, TextSize.X + 10, 0, 25)}, 0.25)
-                        end
+                        FitText(Textbox.Text)
                     end
                 end)
 
