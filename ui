@@ -5835,17 +5835,25 @@ end
 
 
 
+-- local function UpdateSectionSize()
+--     local C = Section[Name..'ListLayout'].AbsoluteContentSize
+--     local CS = Holder:GetAttribute('ContentScale') or 1
+--     local S = Holder:GetAttribute('Detached') and CS or (MainScale.Scale * CS)
+--     if S <= 0 then S = 1 end
+--     Section.Size = UDim2.new(0, C.X / S, 0, C.Y / S)
+-- end
+
+
+
 local function UpdateSectionSize()
-    local C = Section[Name..'ListLayout'].AbsoluteContentSize
+    local Layout = Section:FindFirstChild(Name .. 'ListLayout')
+    if not Layout then return end
+    local C = Layout.AbsoluteContentSize
     local CS = Holder:GetAttribute('ContentScale') or 1
     local S = Holder:GetAttribute('Detached') and CS or (MainScale.Scale * CS)
     if S <= 0 then S = 1 end
     Section.Size = UDim2.new(0, C.X / S, 0, C.Y / S)
 end
-
-
-
-
 
 
 -------------------------------------
@@ -5934,10 +5942,19 @@ end
             --     end)
             -- end
 
+            -- UpdateSectionSize()
+            -- Section.ChildAdded:Connect(UpdateSectionSize)
+            -- Section.ChildRemoved:Connect(UpdateSectionSize)
+            -- Section[Name..'ListLayout']:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(UpdateSectionSize)
+
             UpdateSectionSize()
             Section.ChildAdded:Connect(UpdateSectionSize)
             Section.ChildRemoved:Connect(UpdateSectionSize)
-            Section[Name..'ListLayout']:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(UpdateSectionSize)
+            local _Layout = Section:FindFirstChild(Name .. 'ListLayout')
+            if _Layout then
+                _Layout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(UpdateSectionSize)
+            end
+
 
             local Elements = {}
             
@@ -6003,9 +6020,15 @@ end
                     end)
                 end
 
+                -- function LabelFunctions:UpdateLabel(NewText)
+                --     Section[LabelText..'LabelHolder'][LabelText..'Label'].Text = NewText
+                -- end
                 function LabelFunctions:UpdateLabel(NewText)
-                    Section[LabelText..'LabelHolder'][LabelText..'Label'].Text = NewText
+                    local Holder = Section:FindFirstChild(LabelText .. 'LabelHolder')
+                    local Lab = Holder and Holder:FindFirstChild(LabelText .. 'Label')
+                    if Lab then Lab.Text = NewText end
                 end
+
                 return LabelFunctions
             end
 
