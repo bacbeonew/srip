@@ -6166,6 +6166,112 @@ end
                 return ParagraphFunctions
             end
 
+
+            function Elements:CreateCodeBox(Name, Height, InitialText)
+                local Name = Name or 'Output'
+                local Height = Height or 200
+                local Box = {}
+
+                local Holder = Utility:Create('Frame', {
+                    Name = Name..'CodeBoxHolder',
+                    Parent = Section,
+                    BackgroundColor3 = Theme.PrimaryElementColor,
+                    Size = UDim2.new(0, 410, 0, Height + 24)
+                }, {
+                    Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }),
+                    Utility:Create('UIStroke', {
+                        Name = 'CodeBoxStroke',
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
+                        Color = Theme.UIStrokeColor,
+                        LineJoinMode = Enum.LineJoinMode.Round,
+                        Thickness = 1
+                    }),
+                    Utility:Create('TextLabel', {
+                        Name = 'CodeBoxTitle',
+                        BackgroundTransparency = 1,
+                        Size = UDim2.new(0, 410, 0, 22),
+                        Font = Enum.Font.Gotham,
+                        Text = Name,
+                        TextColor3 = Theme.PrimaryTextColor,
+                        TextSize = 16,
+                        TextXAlignment = Enum.TextXAlignment.Left
+                    }, {
+                        Utility:Create('UIPadding', { PaddingLeft = UDim.new(0, 7) })
+                    }),
+                    Utility:Create('ScrollingFrame', {
+                        Name = 'CodeBoxScroll',
+                        BackgroundColor3 = Color3.fromRGB(21, 19, 20),
+                        BorderSizePixel = 0,
+                        Position = UDim2.new(0, 5, 0, 24),
+                        Size = UDim2.new(1, -10, 0, Height - 5),
+                        CanvasSize = UDim2.new(0, 0, 0, 0),
+                        AutomaticCanvasSize = Enum.AutomaticSize.XY,
+                        ScrollBarThickness = 4,
+                        ScrollingDirection = Enum.ScrollingDirection.XY
+                    }, {
+                        Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }),
+                        Utility:Create('TextBox', {
+                            Name = 'CodeBoxText',
+                            BackgroundTransparency = 1,
+                            Size = UDim2.new(0, 0, 0, 0),
+                            AutomaticSize = Enum.AutomaticSize.XY,
+                            Font = Enum.Font.Code,
+                            TextSize = 13,
+                            TextColor3 = Color3.fromRGB(230, 230, 230),
+                            TextXAlignment = Enum.TextXAlignment.Left,
+                            TextYAlignment = Enum.TextYAlignment.Top,
+                            MultiLine = true,
+                            TextEditable = false,
+                            ClearTextOnFocus = false,
+                            TextWrapped = false,
+                            Text = InitialText or ''
+                        }, {
+                            Utility:Create('UIPadding', {
+                                PaddingLeft = UDim.new(0, 5), PaddingTop = UDim.new(0, 4),
+                                PaddingRight = UDim.new(0, 5), PaddingBottom = UDim.new(0, 4)
+                            })
+                        })
+                    })
+                })
+
+                local Text = Holder.CodeBoxScroll.CodeBoxText
+                local MAXLEN = 30000
+
+                function Box:SetText(T)
+                    T = tostring(T or '')
+                    if #T > MAXLEN then
+                        T = T:sub(1, MAXLEN)..'\n-- ... (đã cắt bớt, quá dài)'
+                    end
+                    Text.Text = T
+                    Holder.CodeBoxScroll.CanvasPosition = Vector2.new(0, 0)
+                end
+                function Box:GetText() return Text.Text end
+                function Box:Clear() Text.Text = '' end
+
+                UpdateSectionSize()
+
+                if not ImprovePerformance then
+                    task.spawn(function()
+                        while task.wait() do
+                            if ChangeTheme then
+                                if not BreakAllLoops then
+                                    Utility:Tween(Holder, {BackgroundColor3 = Theme.PrimaryElementColor}, 0.25)
+                                    Utility:Tween(Holder.CodeBoxStroke, {Color = Theme.UIStrokeColor}, 0.25)
+                                    Utility:Tween(Holder.CodeBoxTitle, {TextColor3 = Theme.PrimaryTextColor}, 0.25)
+                                else
+                                    break
+                                end
+                            end
+                        end
+                    end)
+                end
+
+                return Box
+            end
+
+
+
+
             function Elements:CreateButton(Name, Callback)
                 local Name = Name or 'Button'
                 local Callback = Callback or function() end
@@ -9434,7 +9540,8 @@ end
 
 
                     -- đăng ký vào thanh tìm kiếm
-                    if Name ~= '' and FnName ~= 'CreateLabel' and FnName ~= 'CreateParagraph' and FnName ~= 'CreateImage' then
+                   -- if Name ~= '' and FnName ~= 'CreateLabel' and FnName ~= 'CreateParagraph' and FnName ~= 'CreateImage' then
+                    if Name ~= '' and FnName ~= 'CreateLabel' and FnName ~= 'CreateParagraph' and FnName ~= 'CreateImage' and FnName ~= 'CreateCodeBox' then
                         for _, Child in next, Section:GetChildren() do
                             if not Before[Child] and Child:IsA('GuiObject') then
                                 Library:RegisterSearch(Name, TabName, SectionName, Child)
