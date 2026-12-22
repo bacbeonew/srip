@@ -6269,10 +6269,19 @@ end
                 return Box
             end
 
-            function Elements:CreateSpyPanel(Name, Height)
-                local Name = Name or 'SimpleSpy'
+           -- function Elements:CreateSpyPanel(Name, Height)
+            function Elements:CreateSpyPanel(Name, Height, Width)
+                local Name = Name or 'spyremote'
                 local CodeH = Height or 170
-                local BtnH = 140
+            
+                local W = Width or 410
+                local Wide = W >= 600
+                local BtnH = Wide and 96 or 140
+                local ListW = Wide and 170 or 120
+                local CodeW = W - ListW - 15
+                local Cols = Wide and 6 or 3
+                local CellW = math.floor((W - 10 - 3 - (Cols - 1) * 6) / Cols)
+
                 local Total = 24 + CodeH + 6 + BtnH + 5
                 local Panel = {}
                 local DARK = Color3.fromRGB(21, 19, 20)
@@ -6281,7 +6290,9 @@ end
                     Name = Name..'SpyPanelHolder',
                     Parent = Section,
                     BackgroundColor3 = Theme.PrimaryElementColor,
-                    Size = UDim2.new(0, 410, 0, Total)
+                    
+                    Size = UDim2.new(0, W, 0, Total)
+
                 }, {
                     Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }),
                     Utility:Create('UIStroke', {
@@ -6309,7 +6320,7 @@ end
                         BackgroundColor3 = DARK,
                         BorderSizePixel = 0,
                         Position = UDim2.new(0, 5, 0, 24),
-                        Size = UDim2.new(0, 120, 0, CodeH),
+                        Size = UDim2.new(0, ListW, 0, CodeH),
                         CanvasSize = UDim2.new(0, 0, 0, 0),
                         AutomaticCanvasSize = Enum.AutomaticSize.Y,
                         ScrollBarThickness = 3
@@ -6326,8 +6337,8 @@ end
                         Name = 'SpyCode',
                         BackgroundColor3 = DARK,
                         BorderSizePixel = 0,
-                        Position = UDim2.new(0, 130, 0, 24),
-                        Size = UDim2.new(0, 275, 0, CodeH),
+                        Position = UDim2.new(0, ListW + 10, 0, 24),
+                        Size = UDim2.new(0, CodeW, 0, CodeH),
                         CanvasSize = UDim2.new(0, 0, 0, 0),
                         AutomaticCanvasSize = Enum.AutomaticSize.XY,
                         ScrollBarThickness = 3,
@@ -6362,7 +6373,7 @@ end
                         BackgroundTransparency = 1,
                         BorderSizePixel = 0,
                         Position = UDim2.new(0, 5, 0, 24 + CodeH + 6),
-                        Size = UDim2.new(0, 400, 0, BtnH),
+                        Size = UDim2.new(0, W - 10, 0, BtnH),
                         CanvasSize = UDim2.new(0, 0, 0, 0),
                         AutomaticCanvasSize = Enum.AutomaticSize.Y,
                         ScrollBarThickness = 3
@@ -6370,7 +6381,7 @@ end
                         Utility:Create('UIGridLayout', {
                             Name = 'SpyGrid',
                             SortOrder = Enum.SortOrder.LayoutOrder,
-                            CellSize = UDim2.new(0, 128, 0, 24),
+                            CellSize = UDim2.new(0, CellW, 0, 24),
                             CellPadding = UDim2.new(0, 6, 0, 4)
                         })
                     })
@@ -10098,7 +10109,11 @@ GroupRow = Utility:Create('Frame', {
 
 
 
-
+        -- Tab không dùng group nhưng vẫn muốn cửa sổ rộng (để đặt element to, trải 2 cột)
+        function Sections:EnableWide()
+            TabWideWidth[TabName] = GROUP_WINDOW_W
+            if Tab.Visible then SetWindowWidth(GROUP_WINDOW_W) end
+        end
 
 
 -- ===== WIDE GROUP: group 1 dòng rộng hết cỡ, có thanh search + danh sách cuộn =====
