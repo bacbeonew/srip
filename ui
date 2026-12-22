@@ -6472,7 +6472,10 @@ end
                 function Panel:GetText() return CodeText.Text end
 
                 -- ===== nút =====
+
                 local BtnOrder = 0
+                local BtnList = {}
+
                 function Panel:AddButton(Text, Callback)
                     BtnOrder = BtnOrder + 1
                     local B = Instance.new('TextButton')
@@ -6497,7 +6500,9 @@ end
                     Instance.new('UICorner', B).CornerRadius = UDim.new(0, 3)
                     B.Parent = BtnArea
 
-                    local Obj = { Button = B }
+    
+                    local Obj = { Button = B, Base = tostring(Text):match('^[^:]+') }
+                    BtnList[#BtnList + 1] = Obj
                     function Obj:SetText(T) B.Text = T end
                     B.MouseButton1Click:Connect(function()
                         if Callback then pcall(Callback, Obj) end
@@ -6529,7 +6534,13 @@ end
                         end
                     end
                 end
-
+                -- gắn gợi ý (tooltip) cho nút theo tên: Map = { ['Copy Code'] = 'mô tả', ... }
+                function Panel:SetTips(Map)
+                    for _, O in ipairs(BtnList) do
+                        local Tip = Map[O.Base]
+                        if Tip then Library:AttachTooltip(O.Button, Tip) end
+                    end
+                end
                 return Panel
             end
 
