@@ -6269,7 +6269,249 @@ end
                 return Box
             end
 
+            function Elements:CreateSpyPanel(Name, Height)
+                local Name = Name or 'SimpleSpy'
+                local CodeH = Height or 170
+                local BtnH = 140
+                local Total = 24 + CodeH + 6 + BtnH + 5
+                local Panel = {}
+                local DARK = Color3.fromRGB(21, 19, 20)
 
+                local Holder = Utility:Create('Frame', {
+                    Name = Name..'SpyPanelHolder',
+                    Parent = Section,
+                    BackgroundColor3 = Theme.PrimaryElementColor,
+                    Size = UDim2.new(0, 410, 0, Total)
+                }, {
+                    Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }),
+                    Utility:Create('UIStroke', {
+                        Name = 'SpyStroke',
+                        ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual,
+                        Color = Theme.UIStrokeColor,
+                        LineJoinMode = Enum.LineJoinMode.Round,
+                        Thickness = 1
+                    }),
+                    Utility:Create('TextLabel', {
+                        Name = 'SpyTitle',
+                        BackgroundTransparency = 1,
+                        Size = UDim2.new(0, 410, 0, 22),
+                        Font = Enum.Font.GothamBold,
+                        Text = Name,
+                        TextColor3 = Theme.PrimaryTextColor,
+                        TextSize = 15,
+                        TextXAlignment = Enum.TextXAlignment.Left
+                    }, {
+                        Utility:Create('UIPadding', { PaddingLeft = UDim.new(0, 7) })
+                    }),
+                    -- cột danh sách remote (trái)
+                    Utility:Create('ScrollingFrame', {
+                        Name = 'SpyList',
+                        BackgroundColor3 = DARK,
+                        BorderSizePixel = 0,
+                        Position = UDim2.new(0, 5, 0, 24),
+                        Size = UDim2.new(0, 120, 0, CodeH),
+                        CanvasSize = UDim2.new(0, 0, 0, 0),
+                        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+                        ScrollBarThickness = 3
+                    }, {
+                        Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }),
+                        Utility:Create('UIListLayout', {
+                            Name = 'SpyListLayout',
+                            SortOrder = Enum.SortOrder.LayoutOrder,
+                            Padding = UDim.new(0, 2)
+                        })
+                    }),
+                    -- ô code (phải)
+                    Utility:Create('ScrollingFrame', {
+                        Name = 'SpyCode',
+                        BackgroundColor3 = DARK,
+                        BorderSizePixel = 0,
+                        Position = UDim2.new(0, 130, 0, 24),
+                        Size = UDim2.new(0, 275, 0, CodeH),
+                        CanvasSize = UDim2.new(0, 0, 0, 0),
+                        AutomaticCanvasSize = Enum.AutomaticSize.XY,
+                        ScrollBarThickness = 3,
+                        ScrollingDirection = Enum.ScrollingDirection.XY
+                    }, {
+                        Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }),
+                        Utility:Create('TextBox', {
+                            Name = 'SpyCodeText',
+                            BackgroundTransparency = 1,
+                            Size = UDim2.new(0, 0, 0, 0),
+                            AutomaticSize = Enum.AutomaticSize.XY,
+                            Font = Enum.Font.Code,
+                            TextSize = 13,
+                            TextColor3 = Color3.fromRGB(230, 230, 230),
+                            TextXAlignment = Enum.TextXAlignment.Left,
+                            TextYAlignment = Enum.TextYAlignment.Top,
+                            MultiLine = true,
+                            TextEditable = false,
+                            ClearTextOnFocus = false,
+                            TextWrapped = false,
+                            Text = ''
+                        }, {
+                            Utility:Create('UIPadding', {
+                                PaddingLeft = UDim.new(0, 5), PaddingTop = UDim.new(0, 4),
+                                PaddingRight = UDim.new(0, 5), PaddingBottom = UDim.new(0, 4)
+                            })
+                        })
+                    }),
+                    -- lưới nút (dưới)
+                    Utility:Create('ScrollingFrame', {
+                        Name = 'SpyButtons',
+                        BackgroundTransparency = 1,
+                        BorderSizePixel = 0,
+                        Position = UDim2.new(0, 5, 0, 24 + CodeH + 6),
+                        Size = UDim2.new(0, 400, 0, BtnH),
+                        CanvasSize = UDim2.new(0, 0, 0, 0),
+                        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+                        ScrollBarThickness = 3
+                    }, {
+                        Utility:Create('UIGridLayout', {
+                            Name = 'SpyGrid',
+                            SortOrder = Enum.SortOrder.LayoutOrder,
+                            CellSize = UDim2.new(0, 128, 0, 24),
+                            CellPadding = UDim2.new(0, 6, 0, 4)
+                        })
+                    })
+                })
+
+                local List = Holder.SpyList
+                local CodeText = Holder.SpyCode.SpyCodeText
+                local BtnArea = Holder.SpyButtons
+
+                -- ===== danh sách remote =====
+                local Rows, Count, MAXROWS = {}, 0, 150
+
+                function Panel:Highlight(Row)
+                    for _, R in ipairs(Rows) do
+                        R.Button.BackgroundColor3 = Color3.new(0, 0, 0)
+                        R.Button.BackgroundTransparency = 0.55
+                    end
+                    if Row and Row.Button and Row.Button.Parent then
+                        Row.Button.BackgroundColor3 = Color3.fromRGB(92, 126, 229)
+                        Row.Button.BackgroundTransparency = 0.3
+                    end
+                end
+
+                -- Kind: 'event' (vạch vàng) hoặc 'function' (vạch tím)
+                function Panel:AddLog(Label, Kind, OnClick)
+                    Count = Count + 1
+                    local Btn = Instance.new('TextButton')
+                    Btn.Name = 'SpyLogRow'
+                    Btn.BackgroundColor3 = Color3.new(0, 0, 0)
+                    Btn.BackgroundTransparency = 0.55
+                    Btn.BorderSizePixel = 0
+                    Btn.AutoButtonColor = false
+                    Btn.Text = ''
+                    Btn.Size = UDim2.new(1, -6, 0, 24)
+                    Btn.LayoutOrder = -Count               -- mới nhất ở trên cùng
+
+                    local Bar = Instance.new('Frame')
+                    Bar.BorderSizePixel = 0
+                    Bar.Size = UDim2.new(0, 6, 0, 18)
+                    Bar.Position = UDim2.new(0, 2, 0, 3)
+                    Bar.BackgroundColor3 = (Kind == 'event') and Color3.fromRGB(255, 242, 0) or Color3.fromRGB(99, 86, 245)
+                    Bar.Parent = Btn
+
+                    local Lbl = Instance.new('TextLabel')
+                    Lbl.BackgroundTransparency = 1
+                    Lbl.Position = UDim2.new(0, 14, 0, 0)
+                    Lbl.Size = UDim2.new(1, -16, 1, 0)
+                    Lbl.Font = Enum.Font.Gotham
+                    Lbl.TextSize = 13
+                    Lbl.TextColor3 = Color3.new(1, 1, 1)
+                    Lbl.TextXAlignment = Enum.TextXAlignment.Left
+                    Lbl.TextTruncate = Enum.TextTruncate.AtEnd
+                    Lbl.Text = Label
+                    Lbl.Parent = Btn
+
+                    Btn.Parent = List
+
+                    local Row = { Button = Btn }
+                    function Row:Destroy() Btn:Destroy() end
+                    Btn.MouseButton1Click:Connect(function()
+                        Panel:Highlight(Row)
+                        if OnClick then pcall(OnClick, Row) end
+                    end)
+
+                    table.insert(Rows, Row)
+                    if #Rows > MAXROWS then
+                        local Old = table.remove(Rows, 1)
+                        Old:Destroy()
+                    end
+                    return Row
+                end
+
+                function Panel:ClearLogs()
+                    for _, R in ipairs(Rows) do R:Destroy() end
+                    table.clear(Rows)
+                    Count = 0
+                end
+
+                -- ===== ô code =====
+                function Panel:SetText(T)
+                    T = tostring(T or '')
+                    if #T > 30000 then T = T:sub(1, 30000)..'\n-- ... (đã cắt bớt, quá dài)' end
+                    CodeText.Text = T
+                    Holder.SpyCode.CanvasPosition = Vector2.new(0, 0)
+                end
+                function Panel:GetText() return CodeText.Text end
+
+                -- ===== nút =====
+                local BtnOrder = 0
+                function Panel:AddButton(Text, Callback)
+                    BtnOrder = BtnOrder + 1
+                    local B = Instance.new('TextButton')
+                    B.Name = 'SpyBtn'
+                    B.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+                    B.BackgroundTransparency = 0.5
+                    B.BorderSizePixel = 0
+                    B.AutoButtonColor = true
+                    B.Text = Text
+                    B.Font = Enum.Font.Gotham
+                    B.TextSize = 12
+                    B.TextColor3 = Color3.new(1, 1, 1)
+                    B.TextTruncate = Enum.TextTruncate.AtEnd
+                    B.LayoutOrder = BtnOrder
+                    local Pad = Instance.new('UIPadding'); Pad.PaddingLeft = UDim.new(0, 14); Pad.Parent = B
+                    local Sq = Instance.new('Frame')
+                    Sq.BorderSizePixel = 0
+                    Sq.BackgroundColor3 = Color3.new(1, 1, 1)
+                    Sq.Size = UDim2.new(0, 6, 0, 18)
+                    Sq.Position = UDim2.new(0, -12, 0, 3)
+                    Sq.Parent = B
+                    Instance.new('UICorner', B).CornerRadius = UDim.new(0, 3)
+                    B.Parent = BtnArea
+
+                    local Obj = { Button = B }
+                    function Obj:SetText(T) B.Text = T end
+                    B.MouseButton1Click:Connect(function()
+                        if Callback then pcall(Callback, Obj) end
+                    end)
+                    return Obj
+                end
+
+                UpdateSectionSize()
+
+                if not ImprovePerformance then
+                    task.spawn(function()
+                        while task.wait() do
+                            if ChangeTheme then
+                                if not BreakAllLoops then
+                                    Utility:Tween(Holder, {BackgroundColor3 = Theme.PrimaryElementColor}, 0.25)
+                                    Utility:Tween(Holder.SpyStroke, {Color = Theme.UIStrokeColor}, 0.25)
+                                    Utility:Tween(Holder.SpyTitle, {TextColor3 = Theme.PrimaryTextColor}, 0.25)
+                                else
+                                    break
+                                end
+                            end
+                        end
+                    end)
+                end
+
+                return Panel
+            end
 
 
             function Elements:CreateButton(Name, Callback)
@@ -9541,7 +9783,7 @@ end
 
                     -- đăng ký vào thanh tìm kiếm
                    -- if Name ~= '' and FnName ~= 'CreateLabel' and FnName ~= 'CreateParagraph' and FnName ~= 'CreateImage' then
-                    if Name ~= '' and FnName ~= 'CreateLabel' and FnName ~= 'CreateParagraph' and FnName ~= 'CreateImage' and FnName ~= 'CreateCodeBox' then
+                    if Name ~= '' and FnName ~= 'CreateLabel' and FnName ~= 'CreateParagraph' and FnName ~= 'CreateImage' and FnName ~= 'CreateCodeBox' and FnName ~= 'CreateSpyPanel' then
                         for _, Child in next, Section:GetChildren() do
                             if not Before[Child] and Child:IsA('GuiObject') then
                                 Library:RegisterSearch(Name, TabName, SectionName, Child)
