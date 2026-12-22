@@ -3365,7 +3365,7 @@ function Library:CreateWindow(HubName, GameName, IntroText, IntroIcon, ImprovePe
     local Main = Container.Main
     Main.ClipsDescendants = true
     --Utility:EnableDragging(Container.Main)
-
+    local IntroOk = pcall(function()
     Utility:Tween(Main, {BackgroundTransparency = 0}, 0.25)
     Utility:Tween(Main, {Size = UDim2.new(0, 600, 0, 0)}, 0.25)
     task.wait(0.5)
@@ -3380,6 +3380,8 @@ function Library:CreateWindow(HubName, GameName, IntroText, IntroIcon, ImprovePe
     Utility:Tween(Main['IntroImage'], {ImageTransparency = 1}, 0.25)
     task.wait(0.5)
     Main['IntroText']:Destroy()
+    end)
+    if not IntroOk then return end   -- GUI cũ đã bị xoá (chạy lại script khi intro chưa xong)
     Main['IntroImage']:Destroy()
     
     Utility:Create('Frame', {
@@ -6519,6 +6521,13 @@ end
                             end
                         end
                     end)
+                end
+                if W > 410 then
+                    for _, C in ipairs(Section:GetChildren()) do
+                        if C:IsA('TextLabel') and C.Name:sub(-12) == 'SectionLabel' then
+                            C.Size = UDim2.new(0, W, 0, 30)     -- kéo nhãn rộng bằng panel để thẳng hàng bên trái
+                        end
+                    end
                 end
 
                 return Panel
