@@ -1,0 +1,175 @@
+--==================== PIXEL GALAXY v2 ====================
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local PlayerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
+
+local LOAD = (getgenv and getgenv().BBH_LoadTime) or 15
+local rgb, random = Color3.fromRGB, math.random
+
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "PixelGalaxyLoading"
+Gui.IgnoreGuiInset = true
+Gui.ResetOnSpawn = false
+Gui.DisplayOrder = 999
+Gui.Parent = PlayerGui
+
+local function New(class, props, parent)
+    local o = Instance.new(class)
+    for k, v in pairs(props) do o[k] = v end
+    o.Parent = parent
+    return o
+end
+local function Box(parent, color, transparency, z)
+    return New("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = color,
+        BackgroundTransparency = transparency, BorderSizePixel = 0, ZIndex = z,
+    }, parent)
+end
+local function Round(o) New("UICorner", { CornerRadius = UDim.new(1, 0) }, o) return o end
+
+local BG = New("Frame", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0,
+    BackgroundColor3 = rgb(255, 255, 255), ClipsDescendants = true }, Gui)
+New("UIGradient", { Rotation = 90, Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, rgb(2, 3, 14)),
+    ColorSequenceKeypoint.new(0.5, rgb(10, 9, 34)),
+    ColorSequenceKeypoint.new(1, rgb(4, 5, 20)),
+}) }, BG)
+
+-- sao nền
+local Twinkle = {}
+for i = 1, 130 do
+    local s = Box(BG, i % 5 == 0 and rgb(170, 205, 255) or rgb(255, 250, 235), 0.4, 1)
+    local size = i % 15 == 0 and 3 or random(1, 2)
+    s.Size = UDim2.fromOffset(size, size)
+    s.Position = UDim2.fromScale(math.random(), math.random())
+    Twinkle[i] = { o = s, phase = math.random() * 6, speed = 0.8 + math.random() * 2 }
+end
+
+-- thiên hà
+local Items = {}    -- { o, r, a, size }
+local function Add(o, r, a, size) table.insert(Items, { o = o, r = r, a = a, size = size }) end
+
+local function ArmColor(t)
+    if t < 0.4 then return rgb(255, 205, 195):Lerp(rgb(165, 105, 235), t / 0.4) end
+    return rgb(165, 105, 235):Lerp(rgb(70, 165, 240), (t - 0.4) / 0.6)
+end
+
+-- mây khí: mỗi cụm gồm 3 lớp mờ chồng nhau
+for arm = 0, 1 do
+    for i = 1, 36 do
+        local t = i / 36
+        local puff = Box(BG, rgb(0, 0, 0), 1, 2)
+        local color = (i % 8 == 0) and rgb(240, 110, 185) or ArmColor(t)
+        for _, L in ipairs({ { 1, 0.972 }, { 0.66, 0.955 }, { 0.36, 0.93 } }) do
+            local c = Round(Box(puff, color, L[2], 2))
+            c.Position = UDim2.fromScale(0.5, 0.5)
+            c.Size = UDim2.fromScale(L[1], L[1] * 0.7)
+            c.Rotation = -18
+        end
+        Add(puff, 0.1 + 0.9 * t, arm * math.pi + t * 4.4, 0.3 - 0.13 * t)
+    end
+end
+
+-- sao bám theo cánh tay
+for i = 1, 280 do
+    local t = math.random() ^ 0.8
+    local spread = (math.random() + math.random() - 1) * 0.55
+    local color = ArmColor(t):Lerp(rgb(255, 255, 255), 0.45)
+    local s = Box(BG, color, random(0, 40) / 100, 4)
+    local size = i % 20 == 0 and 4 or random(1, 2)
+    s.Size = UDim2.fromOffset(size, size)
+    Add(s, 0.1 + 0.95 * t + (math.random() - 0.5) * 0.08, (i % 2) * math.pi + t * 4.4 + spread)
+end
+
+-- nhân thiên hà: nhiều vòng mờ xếp chồng thành quầng sáng
+local Core = Box(BG, rgb(0, 0, 0), 1, 3)
+for i = 0, 11 do
+    local k = 1 - i / 13
+    local c = Round(Box(Core, rgb(150, 115, 235):Lerp(rgb(255, 240, 215), i / 11), 0.92, 3))
+    c.Position = UDim2.fromScale(0.5, 0.5)
+    c.Size = UDim2.fromScale(k, k)
+end
+local Heart = Round(Box(Core, rgb(255, 250, 238), 0.05, 3))
+Heart.Position = UDim2.fromScale(0.5, 0.5)
+Heart.Size = UDim2.fromScale(0.09, 0.09)
+
+-- bảng loading
+local Panel = New("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.85),
+    Size = UDim2.new(0.8, 0, 0, 90), BackgroundTransparency = 1, ZIndex = 10 }, BG)
+New("UISizeConstraint", { MaxSize = Vector2.new(420, 90) }, Panel)
+
+local function Text(str, y, size, font, color)
+    return New("TextLabel", { Text = str, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, size + 6),
+        BackgroundTransparency = 1, Font = font, TextSize = size, TextColor3 = color, ZIndex = 11 }, Panel)
+end
+Text("BEYOND THE STARS", 0, 23, Enum.Font.GothamBold, rgb(232, 235, 255))
+Text("EXPLORING THE INFINITE GALAXY", 30, 10, Enum.Font.Gotham, rgb(160, 172, 220))
+local Bar = New("Frame", { Position = UDim2.fromOffset(0, 56), Size = UDim2.new(1, 0, 0, 6),
+    BackgroundColor3 = rgb(45, 50, 95), BorderSizePixel = 0, ZIndex = 11 }, Panel)
+Round(Bar)
+local Fill = Round(New("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = rgb(255, 255, 255),
+    BorderSizePixel = 0, ZIndex = 12 }, Bar))
+New("UIGradient", { Color = ColorSequence.new(rgb(90, 160, 240), rgb(225, 150, 245)) }, Fill)
+local Percent = Text("0%", 68, 11, Enum.Font.GothamBold, rgb(200, 207, 240))
+
+-- sao băng
+task.spawn(function()
+    while Gui.Parent do
+        task.wait(random(2, 5))
+        if not Gui.Parent then break end
+        local x, y = random(5, 70) / 100, random(5, 35) / 100
+        local m = Box(BG, rgb(220, 235, 255), 0, 6)
+        m.Size = UDim2.fromOffset(110, 2)
+        m.Position = UDim2.fromScale(x, y)
+        m.Rotation = 22
+        New("UIGradient", { Transparency = NumberSequence.new(1, 0) }, m)
+        local tw = TweenService:Create(m, TweenInfo.new(1.1), {
+            Position = UDim2.fromScale(x + 0.25, y + 0.18), BackgroundTransparency = 1 })
+        tw.Completed:Once(function() m:Destroy() end)
+        tw:Play()
+    end
+end)
+
+-- animation
+local elapsed, lastR = 0, 0
+local cosT, sinT = math.cos(math.rad(-18)), math.sin(math.rad(-18))
+local conn = RunService.RenderStepped:Connect(function(dt)
+    elapsed += dt
+    local W, H = BG.AbsoluteSize.X, BG.AbsoluteSize.Y
+    if W <= 0 or H <= 0 then return end
+    local R = math.min(W * 0.42, H * 0.62)
+    local cx, cy = W * 0.5, H * 0.41
+    local resize = R ~= lastR
+    lastR = R
+
+    for _, d in ipairs(Items) do
+        local a = d.a - elapsed * 0.09
+        local x = math.cos(a) * d.r * R
+        local y = math.sin(a) * d.r * R * 0.48
+        d.o.Position = UDim2.fromOffset(cx + x * cosT - y * sinT, cy + x * sinT + y * cosT)
+        if resize and d.size then d.o.Size = UDim2.fromOffset(d.size * R, d.size * R) end
+    end
+
+    local core = R * 0.46 * (1 + math.sin(elapsed * 1.5) * 0.04)
+    Core.Position = UDim2.fromOffset(cx, cy)
+    Core.Size = UDim2.fromOffset(core, core)
+
+    for _, t in ipairs(Twinkle) do
+        t.o.BackgroundTransparency = 0.4 + math.sin(elapsed * t.speed + t.phase) * 0.35
+    end
+
+    local p = math.clamp(elapsed / LOAD, 0, 1)
+    Fill.Size = UDim2.fromScale(p, 1)
+    Percent.Text = math.floor(p * 100) .. "%"
+end)
+
+while elapsed < LOAD do task.wait() end
+task.wait(0.5)
+
+local Fade = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = rgb(2, 3, 14),
+    BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 100 }, BG)
+TweenService:Create(Fade, TweenInfo.new(1), { BackgroundTransparency = 0 }):Play()
+task.wait(1.1)
+conn:Disconnect()
+Gui:Destroy()
