@@ -1,0 +1,672 @@
+
+--==================================================
+-- PIXEL SUNSET | EVENING LOADING SCREEN
+-- Roblox Lua | Fully Frame Generated
+--==================================================
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+--==================================================
+-- CONFIG
+--==================================================
+
+local CONFIG = {
+    Title = "GOLDEN HOUR",
+    Subtitle = "THE SUNSET IS BEAUTIFUL",
+
+    LoadingTime = (getgenv and getgenv().BBH_LoadTime) or 15,
+
+    PixelSize = 8,
+
+    BackgroundTop = Color3.fromRGB(103, 119, 174),
+    BackgroundMiddle = Color3.fromRGB(225, 157, 165),
+    BackgroundBottom = Color3.fromRGB(255, 204, 155),
+
+    SunColor = Color3.fromRGB(255, 190, 108),
+
+    CloudSpeed = 1,
+
+    SparkleCount = 14,
+}
+
+local COLORS = {
+    White = Color3.fromRGB(255, 245, 233),
+    Highlight = Color3.fromRGB(255, 250, 225),
+    CloudShadow = Color3.fromRGB(231, 151, 153),
+    SunHighlight = Color3.fromRGB(255, 225, 159),
+    Text = Color3.fromRGB(113, 91, 120),
+}
+
+--==================================================
+-- GUI
+--==================================================
+
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "PixelSunsetLoading"
+Gui.IgnoreGuiInset = true
+Gui.ResetOnSpawn = false
+Gui.DisplayOrder = 999
+Gui.Parent = PlayerGui
+
+local Background = Instance.new("Frame")
+Background.Name = "Sky"
+Background.Size = UDim2.fromScale(1, 1)
+Background.BackgroundColor3 = CONFIG.BackgroundTop
+Background.BorderSizePixel = 0
+Background.Parent = Gui
+
+local SkyGradient = Instance.new("UIGradient")
+SkyGradient.Rotation = 90
+SkyGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, CONFIG.BackgroundTop),
+    ColorSequenceKeypoint.new(0.48, CONFIG.BackgroundMiddle),
+    ColorSequenceKeypoint.new(1, CONFIG.BackgroundBottom),
+})
+SkyGradient.Parent = Background
+
+--==================================================
+-- PIXEL CREATOR
+--==================================================
+
+local function CreatePixel(parent, name, x, y, w, h, color, z)
+    local pixel = Instance.new("Frame")
+
+    pixel.Name = name
+    pixel.Position = UDim2.fromOffset(x, y)
+    pixel.Size = UDim2.fromOffset(w, h)
+    pixel.BackgroundColor3 = color
+    pixel.BorderSizePixel = 0
+    pixel.ZIndex = z or 2
+    pixel.Parent = parent
+
+    return pixel
+end
+
+--==================================================
+-- SUN GLOW
+--==================================================
+
+local SunGlow = Instance.new("Frame")
+SunGlow.Name = "SunGlow"
+SunGlow.AnchorPoint = Vector2.new(0.5, 0.5)
+SunGlow.Position = UDim2.fromScale(0.73, 0.57)
+SunGlow.Size = UDim2.fromOffset(240, 240)
+SunGlow.BackgroundTransparency = 1
+SunGlow.Parent = Background
+
+local glowCircles = {
+    {240, 0.92},
+    {190, 0.88},
+    {140, 0.82},
+    {100, 0.75},
+}
+
+for i, data in ipairs(glowCircles) do
+    local circle = Instance.new("Frame")
+    circle.Name = "Glow" .. i
+    circle.AnchorPoint = Vector2.new(0.5, 0.5)
+    circle.Position = UDim2.fromScale(0.5, 0.5)
+    circle.Size = UDim2.fromOffset(data[1], data[1])
+    circle.BackgroundColor3 = Color3.fromRGB(255, 181, 119)
+    circle.BackgroundTransparency = data[2]
+    circle.BorderSizePixel = 0
+    circle.ZIndex = 1
+    circle.Parent = SunGlow
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1, 0)
+    corner.Parent = circle
+end
+
+--==================================================
+-- PIXEL SUN
+--==================================================
+
+local Sun = Instance.new("Frame")
+Sun.Name = "PixelSun"
+Sun.AnchorPoint = Vector2.new(0.5, 0.5)
+Sun.Position = UDim2.fromScale(0.73, 0.57)
+Sun.Size = UDim2.fromOffset(112, 112)
+Sun.BackgroundTransparency = 1
+Sun.Parent = Background
+
+local sunPixels = {
+    {32, 0, 48, 8},
+    {16, 8, 80, 8},
+    {8, 16, 96, 8},
+    {0, 24, 112, 64},
+    {8, 88, 96, 8},
+    {16, 96, 80, 8},
+    {32, 104, 48, 8},
+}
+
+for i, p in ipairs(sunPixels) do
+    CreatePixel(
+        Sun,
+        "SunPixel" .. i,
+        p[1], p[2], p[3], p[4],
+        CONFIG.SunColor,
+        5
+    )
+end
+
+-- Sun highlights
+CreatePixel(
+    Sun,
+    "SunHighlight",
+    24, 24, 32, 8,
+    COLORS.SunHighlight,
+    6
+)
+
+CreatePixel(
+    Sun,
+    "SunHighlight2",
+    16, 32, 16, 8,
+    COLORS.Highlight,
+    6
+)
+
+--==================================================
+-- SUN RAYS
+--==================================================
+
+local Rays = Instance.new("Frame")
+Rays.Name = "SunRays"
+Rays.Size = UDim2.fromOffset(170, 170)
+Rays.AnchorPoint = Vector2.new(0.5, 0.5)
+Rays.Position = UDim2.fromScale(0.73, 0.57)
+Rays.BackgroundTransparency = 1
+Rays.Parent = Background
+
+local rayParts = {
+    {80, 0, 10, 12},
+    {80, 158, 10, 12},
+    {0, 80, 12, 10},
+    {158, 80, 12, 10},
+    {25, 25, 9, 9},
+    {136, 25, 9, 9},
+    {25, 136, 9, 9},
+    {136, 136, 9, 9},
+}
+
+for i, p in ipairs(rayParts) do
+    CreatePixel(
+        Rays,
+        "Ray" .. i,
+        p[1], p[2], p[3], p[4],
+        Color3.fromRGB(255, 218, 157),
+        2
+    )
+end
+
+--==================================================
+-- PIXEL CLOUD SHAPES
+--==================================================
+
+local CLOUD_SHAPES = {
+    {
+        ".....HH.........",
+        "...HHWWWW.......",
+        "..HWWWWWWWW.....",
+        ".WWWWWWWWWWWW...",
+        "WWWWWWWWWWWWWW..",
+        ".WWWWWWWWWWWWWW.",
+        "..SSSSSSSSSSSS..",
+    },
+
+    {
+        "....WW..........",
+        "..WWWWWW........",
+        ".WWWWWWWWWW.....",
+        "WWWWWWWWWWWWW...",
+        ".WWWWWWWWWWWWWW.",
+        "..WWWWWWWWWWWW..",
+        "...SSSSSSSSSS...",
+    },
+
+    {
+        ".......WW.......",
+        ".....WWWWWW.....",
+        "...WWWWWWWWWW...",
+        "..WWWWWWWWWWWWW.",
+        ".WWWWWWWWWWWWWWW",
+        "..WWWWWWWWWWWW..",
+        "...SSSSSSSSSS...",
+    },
+
+    {
+        "....HH...........",
+        "..HHWWWW.........",
+        ".WWWWWWWWWW.......",
+        "WWWWWWWWWWWWWW....",
+        ".WWWWWWWWWWWWWWWW.",
+        "..SSSSSSSSSSSSSS...",
+    },
+
+    {
+        "...WW........",
+        ".WWWWWW......",
+        "WWWWWWWWWW...",
+        ".WWWWWWWWWWW.",
+        "..SSSSSSSSS...",
+    },
+}
+
+local CLOUD_COLORS = {
+    W = COLORS.White,
+    H = COLORS.Highlight,
+    S = COLORS.CloudShadow,
+}
+
+--==================================================
+-- CREATE CLOUD
+--==================================================
+
+local cloudObjects = {}
+local function DrawCloud(cloud, rows, scale, z)
+    local p = math.max(1, math.floor(CONFIG.PixelSize * scale + 0.5))  -- luôn là số nguyên
+    local width = 0
+    for r, row in ipairs(rows) do
+        width = math.max(width, #row)
+        local c = 1
+        while c <= #row do
+            local ch, last = row:sub(c, c), c
+            while last < #row and row:sub(last + 1, last + 1) == ch do last += 1 end
+            if ch ~= "." then    -- gộp các ô liền nhau thành 1 frame
+                CreatePixel(cloud, "Run", (c - 1) * p, (r - 1) * p,
+                    (last - c + 1) * p, r < #rows and p + 1 or p, CLOUD_COLORS[ch], z)
+            end
+            c = last + 1
+        end
+    end
+    cloud.Size = UDim2.fromOffset(width * p, #rows * p)
+end
+local function CreateCloud(name, x, y, scale, speed, shapeIndex)
+
+    local cloud = Instance.new("Frame")
+    cloud.Name = name
+    cloud.Position = UDim2.new(x, 0, y, 0)
+    cloud.BackgroundTransparency = 1
+    cloud.BorderSizePixel = 0
+    cloud.Parent = Background
+
+    local shape = CLOUD_SHAPES[shapeIndex]
+    DrawCloud(cloud, shape, scale, 5)
+
+
+
+    table.insert(cloudObjects, {
+        Object = cloud,
+        Speed = speed * CONFIG.CloudSpeed,
+    })
+
+    return cloud
+end
+
+--==================================================
+-- CLOUD PLACEMENT
+--==================================================
+
+CreateCloud("Cloud1", -0.1, 0.18, 1.2, 0.018, 1)
+CreateCloud("Cloud2", 0.28, 0.31, 0.85, 0.025, 2)
+CreateCloud("Cloud3", 0.66, 0.15, 1.4, 0.012, 3)
+CreateCloud("Cloud4", 0.88, 0.40, 1.0, 0.020, 4)
+CreateCloud("Cloud5", 0.12, 0.48, 0.75, 0.015, 5)
+CreateCloud("Cloud6", -0.2, 0.62, 1.1, 0.010, 2)
+
+--==================================================
+-- HORIZON
+--==================================================
+
+local Horizon = Instance.new("Frame")
+Horizon.Name = "SunsetHorizon"
+Horizon.Size = UDim2.new(1, 0, 0.34, 0)
+Horizon.Position = UDim2.new(0, 0, 0.66, 0)
+Horizon.BackgroundColor3 = Color3.fromRGB(255, 190, 155)
+Horizon.BackgroundTransparency = 0.3
+Horizon.BorderSizePixel = 0
+Horizon.ZIndex = 7
+Horizon.Parent = Background
+
+local HorizonGradient = Instance.new("UIGradient")
+HorizonGradient.Rotation = 90
+HorizonGradient.Transparency = NumberSequence.new({
+    NumberSequenceKeypoint.new(0, 1),
+    NumberSequenceKeypoint.new(1, 0),
+})
+HorizonGradient.Parent = Horizon
+
+--==================================================
+-- SPARKLES
+--==================================================
+
+local sparkleObjects = {}
+
+for i = 1, CONFIG.SparkleCount do
+
+    local sparkle = CreatePixel(
+        Background,
+        "SunsetSparkle" .. i,
+        0, 0,
+        math.random(2, 4),
+        math.random(2, 4),
+        COLORS.Highlight,
+        8
+    )
+
+    sparkle.Position = UDim2.fromScale(
+        math.random(5, 95) / 100,
+        math.random(5, 65) / 100
+    )
+
+    table.insert(sparkleObjects, sparkle)
+
+    task.spawn(function()
+
+        while sparkle.Parent do
+
+            local duration = math.random(15, 30) / 10
+
+            TweenService:Create(
+                sparkle,
+                TweenInfo.new(
+                    duration,
+                    Enum.EasingStyle.Sine,
+                    Enum.EasingDirection.InOut
+                ),
+                {
+                    BackgroundTransparency = 0.85
+                }
+            ):Play()
+
+            task.wait(duration)
+
+            if not sparkle.Parent then break end
+
+            TweenService:Create(
+                sparkle,
+                TweenInfo.new(duration),
+                {
+                    BackgroundTransparency = 0
+                }
+            ):Play()
+
+            task.wait(duration)
+        end
+    end)
+end
+
+--==================================================
+-- LOADING PANEL
+--==================================================
+
+local Panel = Instance.new("Frame")
+Panel.Name = "LoadingPanel"
+Panel.Size = UDim2.new(0.65, 0, 0, 130)
+Panel.AnchorPoint = Vector2.new(0.5, 0.5)
+Panel.Position = UDim2.new(0.5, 0, 0.84, 0)
+Panel.BackgroundTransparency = 1
+Panel.ZIndex = 20
+Panel.Parent = Background
+
+local SizeConstraint = Instance.new("UISizeConstraint")
+SizeConstraint.MaxSize = Vector2.new(420, 130)
+SizeConstraint.MinSize = Vector2.new(250, 130)
+SizeConstraint.Parent = Panel
+
+-- Title
+
+local Title = Instance.new("TextLabel")
+Title.Name = "Title"
+Title.Size = UDim2.new(1, 0, 0, 32)
+Title.BackgroundTransparency = 1
+Title.Text = CONFIG.Title
+Title.TextColor3 = COLORS.Text
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 24
+Title.ZIndex = 21
+Title.Parent = Panel
+
+-- Subtitle
+
+local Subtitle = Instance.new("TextLabel")
+Subtitle.Name = "Subtitle"
+Subtitle.Position = UDim2.fromOffset(0, 35)
+Subtitle.Size = UDim2.new(1, 0, 0, 20)
+Subtitle.BackgroundTransparency = 1
+Subtitle.Text = CONFIG.Subtitle
+Subtitle.TextColor3 = Color3.fromRGB(137, 108, 128)
+Subtitle.Font = Enum.Font.Gotham
+Subtitle.TextSize = 11
+Subtitle.ZIndex = 21
+Subtitle.Parent = Panel
+
+-- Bar
+
+local BarBack = Instance.new("Frame")
+BarBack.Name = "ProgressBar"
+BarBack.Position = UDim2.fromOffset(0, 68)
+BarBack.Size = UDim2.new(1, 0, 0, 14)
+BarBack.BackgroundColor3 = Color3.fromRGB(255, 245, 235)
+BarBack.BackgroundTransparency = 0.25
+BarBack.BorderSizePixel = 0
+BarBack.ZIndex = 21
+BarBack.Parent = Panel
+
+local BarStroke = Instance.new("UIStroke")
+BarStroke.Color = Color3.fromRGB(255, 240, 225)
+BarStroke.Thickness = 2
+BarStroke.Parent = BarBack
+
+local Progress = Instance.new("Frame")
+Progress.Name = "Progress"
+Progress.Size = UDim2.new(0, 0, 1, 0)
+Progress.BackgroundColor3 = Color3.fromRGB(239, 163, 139)
+Progress.BorderSizePixel = 0
+Progress.ZIndex = 22
+Progress.Parent = BarBack
+
+local ProgressGradient = Instance.new("UIGradient")
+ProgressGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(
+        0,
+        Color3.fromRGB(231, 139, 135)
+    ),
+    ColorSequenceKeypoint.new(
+        1,
+        Color3.fromRGB(255, 211, 137)
+    ),
+})
+ProgressGradient.Parent = Progress
+
+-- Status
+
+local Status = Instance.new("TextLabel")
+Status.Name = "Status"
+Status.Position = UDim2.fromOffset(0, 88)
+Status.Size = UDim2.new(0.7, 0, 0, 20)
+Status.BackgroundTransparency = 1
+Status.Text = "Preparing sunset..."
+Status.TextColor3 = COLORS.Text
+Status.Font = Enum.Font.Gotham
+Status.TextSize = 11
+Status.TextXAlignment = Enum.TextXAlignment.Left
+Status.ZIndex = 21
+Status.Parent = Panel
+
+-- Percentage
+
+local Percent = Instance.new("TextLabel")
+Percent.Name = "Percent"
+Percent.Position = UDim2.new(0.7, 0, 0, 88)
+Percent.Size = UDim2.new(0.3, 0, 0, 20)
+Percent.BackgroundTransparency = 1
+Percent.Text = "0%"
+Percent.TextColor3 = COLORS.Text
+Percent.Font = Enum.Font.GothamBold
+Percent.TextSize = 11
+Percent.TextXAlignment = Enum.TextXAlignment.Right
+Percent.ZIndex = 21
+Percent.Parent = Panel
+
+--==================================================
+-- ANIMATION
+--==================================================
+
+local connection
+
+connection = RunService.RenderStepped:Connect(function(dt)
+
+    local width = Background.AbsoluteSize.X
+
+    -- Clouds movement
+
+    for _, data in ipairs(cloudObjects) do
+
+        local cloud = data.Object
+
+        if cloud.Parent then
+
+            local newX = cloud.Position.X.Scale
+                + data.Speed * dt
+
+            if cloud.AbsolutePosition.X > width then
+    newX = -cloud.AbsoluteSize.X / width
+end
+
+            cloud.Position = UDim2.new(
+                newX,
+                cloud.Position.X.Offset,
+                cloud.Position.Y.Scale,
+                cloud.Position.Y.Offset
+            )
+        end
+    end
+
+end)
+
+--==================================================
+-- SUNLIGHT ANIMATION
+--==================================================
+
+task.spawn(function()
+
+    while Gui.Parent do
+
+        TweenService:Create(
+            SunGlow,
+            TweenInfo.new(
+                3,
+                Enum.EasingStyle.Sine,
+                Enum.EasingDirection.InOut
+            ),
+            {
+                Size = UDim2.fromOffset(265, 265)
+            }
+        ):Play()
+
+        task.wait(3)
+
+        if not Gui.Parent then break end
+
+        TweenService:Create(
+            SunGlow,
+            TweenInfo.new(
+                3,
+                Enum.EasingStyle.Sine,
+                Enum.EasingDirection.InOut
+            ),
+            {
+                Size = UDim2.fromOffset(235, 235)
+            }
+        ):Play()
+
+        task.wait(3)
+    end
+end)
+
+--==================================================
+-- LOADING PROGRESS
+--==================================================
+
+local messages = {
+    {25, "Preparing sunset..."},
+    {50, "Loading clouds..."},
+    {75, "Watching the sunset..."},
+    {99, "Almost ready..."},
+    {100, "Welcome to golden hour!"},
+}
+
+local function SetProgress(value)
+
+    value = math.clamp(value, 0, 100)
+
+    Percent.Text = math.floor(value) .. "%"
+
+    TweenService:Create(
+        Progress,
+        TweenInfo.new(
+            0.2,
+            Enum.EasingStyle.Sine
+        ),
+        {
+            Size = UDim2.new(value / 100, 0, 1, 0)
+        }
+    ):Play()
+
+    for _, message in ipairs(messages) do
+
+        if value <= message[1] then
+            Status.Text = message[2]
+            break
+        end
+    end
+end
+
+-- Demo loading
+
+for i = 1, 100 do
+    SetProgress(i)
+    task.wait(CONFIG.LoadingTime / 100)
+end
+
+--==================================================
+-- FINISH TRANSITION
+--==================================================
+
+task.wait(1)
+
+local Fade = Instance.new("Frame")
+Fade.Name = "Fade"
+Fade.Size = UDim2.fromScale(1, 1)
+Fade.BackgroundColor3 = Color3.fromRGB(255, 230, 207)
+Fade.BackgroundTransparency = 1
+Fade.BorderSizePixel = 0
+Fade.ZIndex = 100
+Fade.Parent = Gui
+
+TweenService:Create(
+    Fade,
+    TweenInfo.new(1.2, Enum.EasingStyle.Sine),
+    {
+        BackgroundTransparency = 0
+    }
+):Play()
+
+task.wait(1.3)
+
+if connection then
+    connection:Disconnect()
+end
+
+Gui:Destroy()
+
+--==================================================
+-- END
+--==================================================
