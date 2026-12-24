@@ -2662,7 +2662,7 @@ function Library:SliderSfxTick()
     end
     SliderStamp = SliderStamp + 1
     local My = SliderStamp
-    task.delay(0.07, function()
+    task.delay(0.01, function()
         if SliderStamp == My then StopSliderSfx() end   -- 0.15s không đổi giá trị thì dừng
     end)
 end
@@ -3809,6 +3809,29 @@ local MinimizeButton = Utility:Create('TextButton', {
         MinimizeBusy = false
     end
 
+
+
+
+    -- animation mở UI lần đầu (ngược với thu nhỏ): chấm -> thanh ngang -> mở chiều cao
+    function Library:PlayOpenAnim()
+        task.spawn(function()
+            if IsMinimized or MinimizeBusy then Container.Enabled = true return end
+            MinimizeBusy = true
+            local Full = Main.Size
+            Main.ClipsDescendants = true
+            Main.Size = UDim2.new(0, 0, 0, 2)
+            Container.Enabled = true
+            Utility:Tween(Main, {Size = UDim2.new(0, Full.X.Offset, 0, 2)}, 0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            task.wait(0.25)
+            Utility:Tween(Main, {Size = Full}, 0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            task.wait(0.35)
+            Main.Size = Full
+            Main.ClipsDescendants = false
+            MinimizeBusy = false
+        end)
+    end
+
+
     MinimizeButton.MouseButton1Click:Connect(function()
         SetMinimized(true)
     end)
@@ -3872,6 +3895,17 @@ local MinimizeButton = Utility:Create('TextButton', {
     local TabButtonHolder = Container.Main.Sidebar.TabButtonHolder
     local TabButtonHolderListLayout = TabButtonHolder['TabButtonHolderListLayout']
     local PromptHolder = Container.Main.PromptHolder
+
+    -- chặn click xuống UI bên dưới khi đang có prompt
+    local function SyncPromptBlock()
+        local Has = false
+        for _, C in ipairs(PromptHolder:GetChildren()) do
+            if C:IsA('Frame') then Has = true break end
+        end
+        PromptHolder.Active = Has
+    end
+    PromptHolder.ChildAdded:Connect(SyncPromptBlock)
+    PromptHolder.ChildRemoved:Connect(SyncPromptBlock)
 
     local HubNameTextSize = TextService:GetTextSize(HubNameObj.Text, 18, Enum.Font.Gotham, Vector2.new(410, math.huge))
     local GameNameTextSize = TextService:GetTextSize(GameNameObj.Text, 16, Enum.Font.Gotham, Vector2.new(410, math.huge))
