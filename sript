@@ -31,7 +31,7 @@ local GAMES = {
     { Id = "doors", PlaceIds = { 6516141723, 6839171747 } },  -- sảnh, game chính
     -- { Id = "newgame", PlaceIds = { 1234567890 } },
     { Id = "blitz", PlaceIds = { 13864667823, 13864661000, 14775231477  } },   -- Breaking Blitz (game chính; 2 id lobby để sau)
-
+    { Id = "nights", PlaceIds = { 126509999114328, 79546208627805  } },   -- thay 0 bằng PlaceId của 99 Nights
 }
 
 local CurrentGame = "other game"
@@ -44,6 +44,7 @@ end
 
 local IsDoors = CurrentGame == "doors"
 local IsBlitz = CurrentGame == "blitz"
+local IsNights = CurrentGame == "nights"
 local ConfigPath = "BB/" .. CurrentGame
 
 
@@ -64,6 +65,8 @@ end
 local SpeedBoostValue = 0
 local SpeedBoostEnabled = false
 local RemoveAccelEnabled = false
+local InfOn = false   -- ← thêm dòng này
+
 
 local GetGameSpeed -- khai báo trước, định nghĩa bên dưới
 
@@ -82,7 +85,9 @@ local function Cleanup()
 
     SpeedBoostEnabled = false
     RemoveAccelEnabled = false
-
+    InfOn = false
+    if env.BBHSpyShutdown then pcall(env.BBHSpyShutdown); env.BBHSpyShutdown = nil end
+    if env.BBHPianoShutdown then pcall(env.BBHPianoShutdown); env.BBHPianoShutdown = nil end
     for _, Conn in ipairs(Connections) do
         pcall(function() Conn:Disconnect() end)
     end
@@ -106,8 +111,40 @@ env.MyHubCleanup = Cleanup
 -----------list game khac nếu có-------
 
 -- ===== UI =====
---libowfradi--
+do  -- ===== LOADING SCREEN =====
+    local BASE = "https://raw.githubusercontent.com/bacbeonew/srip/refs/heads/main/"
+    local LOADERS = { sky = "dayani", sunset = "sunset", night = "night", galaxy = "anigalaxy" }
+    local Force =  nil   -- "sky" / "sunset" / "night" / "galaxy" để test
 
+    local H = os.date("*t").hour
+    local Pick = Force or (H >= 5 and H < 16 and "sky") or (H >= 16 and H < 19 and "sunset")
+        or (H >= 19 and H < 23 and "night") or "galaxy"
+
+    -- min = số giây hiện ani tối thiểu, để 0 nếu muốn xong là tắt
+    env.BBH_Load = { p = 0, text = "Starting...", done = false, t = os.clock(), min = 3 }
+
+    local PG = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+    for _, parent in ipairs({ PG, CoreGui }) do
+        for _, n in ipairs({ "SoftPixelSky", "PixelSunsetLoading", "PixelNightLoading", "PixelGalaxyLoading" }) do
+            local old = parent:FindFirstChild(n)
+            if old then old:Destroy() end
+        end
+    end
+
+    local Ok, Err = pcall(function()
+        task.spawn(loadstring(game:HttpGet(BASE .. LOADERS[Pick])))   -- chạy song song
+    end)
+    if not Ok then warn("[BBH Loader] " .. tostring(Err)) end
+end
+
+env.BBH_Step = function(p, text)
+    local L = env.BBH_Load
+    L.p, L.text, L.t = p, text, os.clock()
+    print("[BBH_Step]", p, text, os.clock())
+    task.wait()   -- nhường 1 frame để thanh kịp vẽ
+end
+--libowfradi--
+env.BBH_Step(10, "Loading UI library...")
 local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/bacbeonew/srip/refs/heads/main/ui"))()
 -- hoặc link gốc: https://raw.githubusercontent.com/VisualRoblox/Roblox/main/UI-Libraries/Visual%20UI%20Library/Source.lua
 if env.MyHubRunId ~= RunId then return end  -- có bản chạy mới hơn rồi thì bản này dừng
@@ -116,10 +153,12 @@ if env.MyHubRunId ~= RunId then return end  -- có bản chạy mới hơn rồi
 
 
 
+
+
 local Players = game:GetService("Players")
 local MarketplaceService = game:GetService("MarketplaceService")
 local LocalPlayer = Players.LocalPlayer
-
+env.BBH_Step(25, "Getting game info...")
 local GameName = "Unknown Game"
 local ok, info = pcall(function()
     return MarketplaceService:GetProductInfo(game.PlaceId)
@@ -139,7 +178,7 @@ task.spawn(function()
     Main.Position = UDim2.new(0.5, 0, 0.5, 0)
 end)
 
-
+env.BBH_Step(35, "Creating window...")
 local Window = Library:CreateWindow(
     "BBH",                                 
     GameName,                                   
@@ -149,7 +188,10 @@ local Window = Library:CreateWindow(
     ConfigPath,                                   
     "Default"
 )
-
+do  -- ẩn UI trong lúc màn load đang chạy
+    local g = CoreGui:WaitForChild(UIName)
+    g.Enabled = false
+end
 local HttpService = game:GetService('HttpService')
 do
 
@@ -261,6 +303,7 @@ UserSection:CreateLabel('Total executions: ' .. TotalExec)
 local SessionSection = UserGroup:CreateSection('Session')
 SessionSection:CreateLabel('Game: ' .. GameName)
 SessionSection:CreateLabel('Place ID: ' .. game.PlaceId)
+local RealTimeLabel = SessionSection:CreateLabel('Real time: --:--:--')
 --local PlayersLabel = SessionSection:CreateLabel('Players: ' .. #Players:GetPlayers() .. '/' .. Players.MaxPlayers)
 local SessionLabel = SessionSection:CreateLabel('Session: 00:00:00')
 local PerfLabel = SessionSection:CreateLabel('FPS: -  |  Ping: - ms')
@@ -383,6 +426,7 @@ task.spawn(function()
         local T = math.floor(Now - StartTime)
        -- PlayersLabel:UpdateLabel('Players: ' .. #Players:GetPlayers() .. '/' .. Players.MaxPlayers)
         SessionLabel:UpdateLabel(string.format('Session: %02d:%02d:%02d', T // 3600, (T % 3600) // 60, T % 60))
+        RealTimeLabel:UpdateLabel(os.date('Real time: %H:%M:%S  |  %d/%m/%Y'))
         PerfLabel:UpdateLabel('FPS: ' .. Fps .. '  |  Ping: ' .. Ping .. ' ms')
     end
     pcall(function() Conn:Disconnect() end)
@@ -391,7 +435,7 @@ end)
 -- ===== HẾT INFO TAB =====
 end
 
-
+env.BBH_Step(45, "Server tab...")
 local MainTab = Window:CreateTab(
     "server", true, "rbxassetid://9692125126",
     Vector2.new(0, 0), Vector2.new(0, 0)
@@ -708,12 +752,26 @@ local INVIS_FAR = Vector3.new(-25.95, 84, 3537.55)
 local GodOn, GodMax = false, 100
 local TouchOrig = setmetatable({}, { __mode = "k" })
 
+
+local InfRadius = 25
+local InfForce = 80
+local InfIgnore = {
+    HumanoidRootPart = true,
+    Head = true,
+    Torso = true,
+    UpperTorso = true,
+    LowerTorso = true,
+}
+-- ===================== INFINITY (local push) =====================
+
+
 local EspOn, EspColor = false, Color3.fromRGB(255, 255, 255)
 local EspObjs = {}
 
 local DayOn, DayReady, OrigClock = false, false, nil
 local DayTarget = 12
 local FbOn, FbColor, FbOrig = false, Color3.fromRGB(255, 255, 255), nil
+
 
 -- ===================== MẶC ĐỊNH (speed / jump / gravity) =====================
 -- Lưu lúc load script, và lưu lại mỗi lần respawn nếu mục đó đang tắt.
@@ -1164,19 +1222,76 @@ Track(RunService.Heartbeat:Connect(function(dt)
 end))
 
 
--- ===================== GOD MODE (từ file God) =====================
+-- -- ===================== GOD MODE (từ file God) =====================
+-- local function RestoreGod()
+--     local h = GetHum()
+--     if h then
+--         h.MaxHealth = GodMax
+--         h.Health = GodMax
+--     end
+--     for p, v in pairs(TouchOrig) do
+--         if p.Parent then p.CanTouch = v end
+--     end
+--     table.clear(TouchOrig)
+-- end
+-- ===================== GOD MODE / HOVER: chỉ tắt CanTouch =====================
+
 local function RestoreGod()
-    local h = GetHum()
-    if h then
-        h.MaxHealth = GodMax
-        h.Health = GodMax
-    end
+    if GodOn then return end
     for p, v in pairs(TouchOrig) do
         if p.Parent then p.CanTouch = v end
     end
     table.clear(TouchOrig)
 end
 
+
+-- bộ lọc không gian: bỏ qua nhân vật của mình
+local InfParams = OverlapParams.new()
+InfParams.FilterType = Enum.RaycastFilterType.Exclude
+InfParams.MaxParts = 300
+
+local function InfinityPush()
+    if not InfOn then return end
+    local root = GetRoot()
+    if not root then return end
+
+    InfParams.FilterDescendantsInstances = { Player.Character }
+
+    local origin = root.Position
+    local seen = {}
+
+    -- chỉ lấy part trong bán kính, không quét cả map
+    for _, part in ipairs(workspace:GetPartBoundsInRadius(origin, InfRadius, InfParams)) do
+        local model = part:FindFirstAncestorOfClass('Model')
+        if model and not seen[model] then
+            seen[model] = true
+
+            -- chỉ đẩy model sống: có Humanoid còn máu và có HumanoidRootPart
+            local hum = model:FindFirstChildOfClass('Humanoid')
+            local hrp = model:FindFirstChild('HumanoidRootPart')
+            if hum and hum.Health > 0 and hrp and hrp:IsA('BasePart') and not hrp.Anchored then
+                local offset = hrp.Position - origin
+                local dist = offset.Magnitude
+                if dist > 0.1 and dist <= InfRadius then
+                    local strength = InfForce * (1 - dist / InfRadius)
+                    hrp.AssemblyLinearVelocity = (offset / dist) * strength
+                        + Vector3.new(0, strength * 0.15, 0)
+                end
+            end
+        end
+    end
+end
+
+
+
+local InfAcc = 0
+Track(RunService.Heartbeat:Connect(function(dt)
+    if not InfOn then return end
+    InfAcc += dt
+    if InfAcc < 0.05 then return end  -- ~20 lần/giây, đỡ lag
+    InfAcc = 0
+    InfinityPush()
+end))
 -- ===================== LIGHTING =====================
 local function SaveLighting()
     FbOrig = {
@@ -1414,27 +1529,37 @@ Track(RunService.Heartbeat:Connect(function(dt)
     if hum then
         if SpeedOn and hum.WalkSpeed ~= SpeedVal then hum.WalkSpeed = SpeedVal end
         if JumpOn and GetJump(hum) ~= JumpVal then SetJump(hum, JumpVal) end
-    end
+     
     --if GravOn and workspace.Gravity ~= GravVal then workspace.Gravity = GravVal end
     if GravOn and not SwimOn and workspace.Gravity ~= GravVal then workspace.Gravity = GravVal end
-    -- god mode
-    if GodOn and hum and char then
-        if hum.MaxHealth ~= math.huge then GodMax = hum.MaxHealth end
-        hum.MaxHealth = math.huge
-        hum.Health = math.huge
-        if hum:GetState() == Enum.HumanoidStateType.Dead then
-            hum:ChangeState(Enum.HumanoidStateType.Running)
-        end
-        for _, p in ipairs(char:GetChildren()) do
-            if p:IsA("BasePart") then
-                if TouchOrig[p] == nil then TouchOrig[p] = p.CanTouch end
-                p.CanTouch = false
-            end
+    -- -- god mode
+    -- if GodOn and hum and char then
+    --     if hum.MaxHealth ~= math.huge then GodMax = hum.MaxHealth end
+    --     hum.MaxHealth = math.huge
+    --     hum.Health = math.huge
+    --     if hum:GetState() == Enum.HumanoidStateType.Dead then
+    --         hum:ChangeState(Enum.HumanoidStateType.Running)
+    --     end
+    --     for _, p in ipairs(char:GetChildren()) do
+    --         if p:IsA("BasePart") then
+    --             if TouchOrig[p] == nil then TouchOrig[p] = p.CanTouch end
+    --             p.CanTouch = false
+    --         end
+    --     end
+    -- end
+-- god mode: tắt CanTouch ngay khi bật
+if GodOn and char then
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then
+            if TouchOrig[p] == nil then TouchOrig[p] = p.CanTouch end
+            if p.CanTouch then p.CanTouch = false end
         end
     end
+elseif next(TouchOrig) then
+    RestoreGod()
+end
 
-
-
+end
 
 
     -- -- night & day (ép giờ)
@@ -2213,7 +2338,7 @@ local function Snap()
         o.Env, o.Diffuse, o.Spec = true, Lighting.EnvironmentDiffuseScale, Lighting.EnvironmentSpecularScale
         o.Shadow, o.GShadow, o.Soft = true, Lighting.GlobalShadows, Lighting.ShadowSoftness
         o.Fog, o.FogStart, o.FogEnd, o.FogColor = true, Lighting.FogStart, Lighting.FogEnd, rgb(Lighting.FogColor)
-        o.Geo, o.GeoLat = true, Lighting.GeoLatitude
+        o.Geo, o.GeoLat = true, Lighting.GeographicLatitude
         o.Shift, o.ShiftTop, o.ShiftBot = true, rgb(Lighting.ColorShift_Top), rgb(Lighting.ColorShift_Bottom)
         o.Style = Lighting.LightingStyle.Name
         o.PrioOn, o.Prio = true, Lighting.PrioritizeLightingQuality
@@ -3233,7 +3358,178 @@ do
 end
 
 
+-- ===================== RIDE (click để cưỡi / ngồi đầu) =====================
+-- Click model sống (NPC...) -> ngồi lên đầu + ĐIỀU KHIỂN nó bằng W/A/S/D (Space = nhảy)
+-- Click người chơi khác     -> chỉ ngồi lên đầu, KHÔNG điều khiển được
+local Ride = { On = false, Target = nil, ControlPlayers = false, Speed = 24, Hb = nil }
+do
+    local Rp = RaycastParams.new()
+    Rp.FilterType = Enum.RaycastFilterType.Exclude
+    local SavedPlat
+    local RIDE_SINK = -0.7   -- tăng nếu thấy còn cao, giảm nếu bị lún vào đầu
 
+
+
+
+
+
+
+
+
+
+
+    -- nút DOWN nổi trên màn hình (chỉ hiện khi đang ngồi)
+    local DownGui = Instance.new('ScreenGui')
+    DownGui.Name = 'BBH_RideDown'
+    DownGui.ResetOnSpawn = false
+    DownGui.DisplayOrder = 1000
+    DownGui.Enabled = false
+    DownGui.Parent = (gethui and gethui()) or CoreGui
+
+    local DownBtn = Instance.new('TextButton')
+    DownBtn.AnchorPoint = Vector2.new(0.5, 1)
+    DownBtn.Position = UDim2.new(0.5, 0, 1, -90)
+    DownBtn.Size = UDim2.fromOffset(120, 44)
+    DownBtn.BackgroundColor3 = Color3.fromRGB(0, 125, 255)
+    DownBtn.TextColor3 = Color3.new(1, 1, 1)
+    DownBtn.Font = Enum.Font.GothamBold
+    DownBtn.TextSize = 18
+    DownBtn.Text = 'Down'
+    DownBtn.AutoButtonColor = true
+    DownBtn.Parent = DownGui
+    Instance.new('UICorner', DownBtn).CornerRadius = UDim.new(0, 10)
+    DownBtn.MouseButton1Click:Connect(function() Ride.Stop() end)
+    Ride.DownGui = DownGui
+
+    local function Notify(msg)
+        pcall(function() Library:CreateNotification('Ride', msg, 2) end)
+    end
+
+    local function FindLiving(inst)
+        local m = inst
+        while m and m ~= workspace do
+            if m:IsA('Model') and m ~= Player.Character then
+                local h = m:FindFirstChildOfClass('Humanoid')
+                local r = m:FindFirstChild('HumanoidRootPart')
+                if h and r and r:IsA('BasePart') and h.Health > 0 then
+                    return m, h, r
+                end
+            end
+            m = m.Parent
+        end
+    end
+
+    function Ride.Stop()
+        if Ride.Hb then pcall(function() Ride.Hb:Disconnect() end); Ride.Hb = nil end
+        Ride.Target = nil
+        DownGui.Enabled = false
+        local hum = GetHum()
+
+        if hum and SavedPlat ~= nil then
+            pcall(function()
+                hum.Sit = false
+                hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+            end)
+        end
+
+        SavedPlat = nil
+        local root = GetRoot()
+        if root then root.AssemblyLinearVelocity = Vector3.zero end
+    end
+
+    local function Mount(model, hum, hrp)
+        Ride.Stop()
+        local myRoot, myHum = GetRoot(), GetHum()
+        if not (myRoot and myHum) or myHum.Health <= 0 then return end
+
+        local isPlayer = Players:GetPlayerFromCharacter(model) ~= nil
+        local control = (not isPlayer) or Ride.ControlPlayers
+        Ride.Target = model
+        SavedPlat = myHum.PlatformStand
+        myHum.PlatformStand = false
+        myHum.Sit = true      -- bật animation ngồi
+        Notify((control and 'Đang cưỡi + điều khiển: ' or 'Đang ngồi đầu (không điều khiển): ') .. model.Name)
+        DownGui.Enabled = true
+
+
+        Ride.Hb = RunService.Heartbeat:Connect(function()
+            local root, h = GetRoot(), GetHum()
+            if not (root and h) or h.Health <= 0
+                or not model.Parent or hum.Health <= 0 or not hrp.Parent then
+                Ride.Stop()
+                return
+            end
+
+            -- 1) giữ mình ngồi trên đầu mục tiêu
+            local head = model:FindFirstChild('Head')
+            local base = (head and head:IsA('BasePart')) and head or hrp
+            if not h.Sit then h.Sit = true end                 -- giữ tư thế ngồi
+            local myH = root.Size.Y / 2 - RIDE_SINK            -- tư thế ngồi: mông chạm đỉnh đầu
+            root.CFrame = base.CFrame * CFrame.new(0, base.Size.Y / 2 + myH, 0)
+            root.AssemblyLinearVelocity = Vector3.zero
+
+            -- 2) điều khiển mục tiêu (chỉ model không phải người chơi)
+            if control and not UserInputService:GetFocusedTextBox() then
+                local cam = workspace.CurrentCamera
+                local look = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+                local right = Vector3.new(cam.CFrame.RightVector.X, 0, cam.CFrame.RightVector.Z)
+                look = look.Magnitude > 0 and look.Unit or Vector3.zero
+                right = right.Magnitude > 0 and right.Unit or Vector3.zero
+                local K = Enum.KeyCode
+                local d = Vector3.zero
+                if UserInputService:IsKeyDown(K.W) then d += look end
+                if UserInputService:IsKeyDown(K.S) then d -= look end
+                if UserInputService:IsKeyDown(K.D) then d += right end
+                if UserInputService:IsKeyDown(K.A) then d -= right end
+                -- điện thoại: dùng hướng joystick của mình
+                if d.Magnitude == 0 and h.MoveDirection.Magnitude > 0 then d = h.MoveDirection end
+
+                local vy = hrp.AssemblyLinearVelocity.Y
+                if UserInputService:IsKeyDown(K.Space) and math.abs(vy) < 2 then vy = 50 end
+                if d.Magnitude > 0 then
+                    d = d.Unit
+                    hum:Move(d, false)
+                    hrp.AssemblyLinearVelocity = Vector3.new(d.X * Ride.Speed, vy, d.Z * Ride.Speed)
+                    hrp.CFrame = CFrame.new(hrp.Position, hrp.Position + d)   -- xoay mặt theo hướng đi
+                else
+                    hum:Move(Vector3.zero, false)
+                    hrp.AssemblyLinearVelocity = Vector3.new(0, vy, 0)
+                end
+            end
+        end)
+    end
+
+    local function Pick(Ray)
+        if not Ride.On then return end
+        Rp.FilterDescendantsInstances = { Player.Character }
+        local Hit = workspace:Raycast(Ray.Origin, Ray.Direction * 2000, Rp)
+        if not Hit then return end
+        local model, hum, hrp = FindLiving(Hit.Instance)
+        if model then
+            Mount(model, hum, hrp)
+        else
+            Notify('Không phải model sống (cần Humanoid + HumanoidRootPart)')
+        end
+    end
+
+    Track(UserInputService.InputBegan:Connect(function(Input, Processed)
+        if not Ride.On or Processed then return end
+        if Input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+        local M = UserInputService:GetMouseLocation()
+        Pick(cam:ViewportPointToRay(M.X, M.Y))
+    end))
+
+    Track(UserInputService.TouchTap:Connect(function(Positions, Processed)
+        if not Ride.On or Processed then return end
+        local cam, P = workspace.CurrentCamera, Positions[1]
+        if cam and P then Pick(cam:ScreenPointToRay(P.X, P.Y)) end
+    end))
+
+    -- chết / respawn thì xuống
+    Track(Player.CharacterAdded:Connect(function() Ride.Stop() end))
+end
 
 
 
@@ -5628,9 +5924,15 @@ env.MyHubGeneralCleanup = function()
     NoclipOn, FlyOn, GodOn, AudioOn, DayOn, FbOn, EspOn = false, false, false, false, false, false, false
     DayReady = false
     Tp.On = false
+    Ride.On = false
+    Ride.Stop()
+    if Ride.DownGui then Ride.DownGui:Destroy() end
+    HoverOn = false
+    RestoreHover()
     SetAntiAfk(false)
     SetInstant(false)
-    if env.BBHBlitz and env.BBHBlitz.Cleanup then pcall(env.BBHBlitz.Cleanup) end    
+    if env.BBHBlitz and env.BBHBlitz.Cleanup then pcall(env.BBHBlitz.Cleanup) end   
+    if env.BBHNights and env.BBHNights.Cleanup then pcall(env.BBHNights.Cleanup) end 
     Xray.Disable()
     StopEmote()
     Aim.Cleanup()
@@ -5664,6 +5966,769 @@ end
 -- =====================================================================
 -- UI
 -- =====================================================================
+-- ===================== PIANO (sheet kiểu Virtual Piano) =====================
+local function BuildPianoTab(Tab)
+    local VIM = Instance.new('VirtualInputManager')
+    local DIR = 'BB/piano'
+    
+    for _, Pth in ipairs({ 'BB', DIR, 'BB/midi' }) do
+        if not isfolder(Pth) then makefolder(Pth) end
+    end
+
+  
+    local P = { Alive = true, Run = 0, Mode = 1, Octave = 0, BPM = 120, Delay = 3, Selected = '', LockMove = true }
+    local MODES = { 'Virtual Piano (61 phim, co Shift)', 'Chi phim trang (36 phim, bo Shift)' }
+
+    -- 36 phím trắng, từ thấp đến cao. Nốt thăng = Shift + phím trắng đó
+    local W = '1234567890qwertyuiopasdfghjklzxcvbnm'
+    local SYM = { ['!'] = '1', ['@'] = '2', ['#'] = '3', ['$'] = '4', ['%'] = '5',
+                  ['^'] = '6', ['&'] = '7', ['*'] = '8', ['('] = '9', [')'] = '0' }
+    local SYMREV = {}
+    for s, d in pairs(SYM) do SYMREV[d] = s end
+    local DIGIT = { ['1']='One', ['2']='Two', ['3']='Three', ['4']='Four', ['5']='Five',
+                    ['6']='Six', ['7']='Seven', ['8']='Eight', ['9']='Nine', ['0']='Zero' }
+
+    local function Decode(c)           -- ký tự -> (vị trí trong W, có thăng không)
+        if SYM[c] then return W:find(SYM[c], 1, true), true end
+        local lo = c:lower()
+        local i = W:find(lo, 1, true)
+        if not i then return nil end
+        return i, (c ~= lo)
+    end
+    local function Encode(i, sharp)
+        local c = W:sub(i, i)
+        if not sharp then return c end
+        if c:match('%d') then return SYMREV[c] end
+        return c:upper()
+    end
+    local function KC(i)
+        local c = W:sub(i, i)
+        return DIGIT[c] and Enum.KeyCode[DIGIT[c]] or Enum.KeyCode[c:upper()]
+    end
+
+    -- đổi sheet theo chế độ piano + dịch quãng tám (giữ nguyên [ ] khoảng trắng |)
+    local function Convert(Text, Mode, Octave)
+        return (Text:gsub('.', function(c)
+            local i, sh = Decode(c)
+            if not i then return c end
+            i = math.clamp(i + Octave * 7, 1, #W)
+            if Mode == 2 then sh = false end
+            return Encode(i, sh)
+        end))
+    end
+
+    -- tách sheet thành các nhóm nốt: { keys = {{i=,sharp=}}, wait = số "bước" }
+    local function Parse(Text)
+        local out, last = {}, nil
+        local pos, n = 1, #Text
+        local function Add(keys)
+            if #keys == 0 then return end
+            last = { keys = keys, wait = 0.5 }      -- nốt dính liền nhau = đánh nhanh
+            out[#out + 1] = last
+        end
+        while pos <= n do
+            local c = Text:sub(pos, pos)
+            if c == '[' then                          -- hợp âm: [tu] = bấm cùng lúc
+                local j = Text:find(']', pos, true) or (n + 1)
+                local keys = {}
+                for k = pos + 1, j - 1 do
+                    local idx, sh = Decode(Text:sub(k, k))
+                    if idx then keys[#keys + 1] = { i = idx, sharp = sh } end
+                end
+                Add(keys)
+                pos = j + 1
+            elseif c:match('%s') then                 -- khoảng trắng / xuống dòng = nghỉ
+                if last then last.wait = (last.wait <= 0.5) and 1 or (last.wait + 0.5) end
+                pos = pos + 1
+            elseif c == '|' then                      -- | = nghỉ thêm
+                if last then last.wait = last.wait + 1 end
+                pos = pos + 1
+            else
+                local idx, sh = Decode(c)
+                if idx then Add({ { i = idx, sharp = sh } }) end
+                pos = pos + 1
+            end
+        end
+        return out
+    end
+
+    local function SendKey(Down, Code) pcall(function() VIM:SendKeyEvent(Down, Code, false, game) end) end
+
+    local function Tap(keys)
+        local normal, sharp = {}, {}
+        for _, k in ipairs(keys) do
+            local t = k.sharp and sharp or normal
+            t[#t + 1] = KC(k.i)
+        end
+        for _, kc in ipairs(normal) do SendKey(true, kc) end
+        if #sharp > 0 then
+            SendKey(true, Enum.KeyCode.LeftShift)
+            for _, kc in ipairs(sharp) do SendKey(true, kc) end
+        end
+        task.wait(0.03)
+        for _, kc in ipairs(sharp) do SendKey(false, kc) end
+        if #sharp > 0 then SendKey(false, Enum.KeyCode.LeftShift) end
+        for _, kc in ipairs(normal) do SendKey(false, kc) end
+    end
+
+    local function Notify(M) Library:CreateNotification('Piano', M, 3) end
+    local function Bad(M) Library:CreateBadNotification('Piano', M, 4) end
+
+    -- khoá phím hub + (tuỳ chọn) khoá di chuyển, giống tab building
+    local Controls, MoveLocked = nil, false
+    local function Lock(On)
+        pcall(function() Library:SetKeybindsBlocked(On) end)
+        pcall(function()
+            if On and P.LockMove and not MoveLocked then
+                Controls = Controls or require(Player:WaitForChild('PlayerScripts'):WaitForChild('PlayerModule')):GetControls()
+                Controls:Disable()
+                MoveLocked = true
+            elseif not On and MoveLocked then
+                Controls:Enable()
+                MoveLocked = false
+            end
+        end)
+    end
+
+    local function Stop()
+        P.Run = P.Run + 1
+        SendKey(false, Enum.KeyCode.LeftShift)
+        Lock(false)
+    end
+
+    local function Play(Text)
+        if not Text or Text:gsub('%s', '') == '' then Bad('Sheet trong.') return end
+        local Groups = Parse(Text)
+        if #Groups == 0 then Bad('Khong doc duoc not nao trong sheet.') return end
+        P.Run = P.Run + 1
+        local Id = P.Run
+        task.spawn(function()
+            if P.Delay > 0 then
+                Notify(('Chay sau %ds - bam vao game truoc!'):format(P.Delay))
+                task.wait(P.Delay)
+            end
+            if not P.Alive or P.Run ~= Id then return end
+            Lock(true)
+            for _, g in ipairs(Groups) do
+                if not P.Alive or P.Run ~= Id then return end
+                Tap(g.keys)
+                task.wait(g.wait * (60 / P.BPM / 2))
+            end
+            if P.Run == Id then Lock(false); Notify('Xong sheet.') end
+        end)
+    end
+
+    -- ---------- file ----------
+    local function Clean(N) return (tostring(N or ''):gsub('[^%w%-%_ ]', '')) end
+    local function PathOf(N) return DIR .. '/' .. N .. '.txt' end
+    local function ListSheets()
+        local L = {}
+        for _, F in ipairs(listfiles(DIR)) do
+            local N = F:match('([^/\\]+)%.txt$')
+            if N then L[#L + 1] = N end
+        end
+        table.sort(L, function(A, B) return A:lower() < B:lower() end)
+        return L
+    end
+    -- ---------- MIDI -> sheet ----------
+    local MIDI_DIRS = { 'BB/midi', 'BB/music', 'BB/piano' }
+    local MidMap = {}
+    local function ListMidi()
+        local L = {}
+        MidMap = {}
+        for _, D in ipairs(MIDI_DIRS) do
+            if isfolder(D) then
+                for _, F in ipairs(listfiles(D)) do
+                    local N = F:match('([^/\\]+)%.[mM][iI][dD][iI]?$')
+                    if N and not MidMap[N] then MidMap[N] = F; L[#L + 1] = N end
+                end
+            end
+        end
+        table.sort(L, function(A, B) return A:lower() < B:lower() end)
+        return L
+    end
+
+    local function ParseMidi(Data)
+        if Data:sub(1, 4) ~= 'MThd' then return nil, 'Khong phai file MIDI.' end
+        local function u16(p) local a, b = Data:byte(p, p + 1); return a * 256 + b end
+        local function u32(p)
+            local a, b, c, d = Data:byte(p, p + 3)
+            return ((a * 256 + b) * 256 + c) * 256 + d
+        end
+        local hlen, ntrk, div = u32(5), u16(11), u16(13)
+        if div >= 0x8000 then return nil, 'MIDI dung SMPTE, chua ho tro.' end
+        local pos = 9 + hlen
+        local M = { div = div, tempo = 500000, tracks = {} }
+        local gotTempo = false
+
+        local function VLQ()
+            local v = 0
+            repeat
+                local c = Data:byte(pos); pos = pos + 1
+                v = v * 128 + (c % 128)
+            until c < 128
+            return v
+        end
+
+        for t = 1, ntrk do
+            if Data:sub(pos, pos + 3) ~= 'MTrk' then break end
+            local len = u32(pos + 4)
+            pos = pos + 8
+            local stop = pos + len
+            local tick, status = 0, 0
+            local T = { notes = {}, name = 'Track ' .. t }
+            while pos < stop do
+                tick = tick + VLQ()
+                local b = Data:byte(pos)
+                if b >= 0x80 then status = b; pos = pos + 1 end
+                if status == 0xFF then
+                    local mt = Data:byte(pos); pos = pos + 1
+                    local ml = VLQ()
+                    if mt == 0x51 and ml == 3 and not gotTempo then
+                        local a, b2, c2 = Data:byte(pos, pos + 2)
+                        M.tempo = (a * 256 + b2) * 256 + c2
+                        gotTempo = true
+                    elseif mt == 0x03 then
+                        T.name = Data:sub(pos, pos + ml - 1)
+                    end
+                    pos = pos + ml
+                elseif status == 0xF0 or status == 0xF7 then
+                    pos = pos + VLQ()
+                else
+                    local hi, ch = math.floor(status / 16), status % 16
+                    if hi == 0xC or hi == 0xD then
+                        pos = pos + 1
+                    else
+                        local n, v = Data:byte(pos, pos + 1)
+                        pos = pos + 2
+                        if hi == 9 and v > 0 and ch ~= 9 then      -- bo kenh 10 (trong)
+                            T.notes[#T.notes + 1] = { tick = tick, n = n }
+                        end
+                    end
+                end
+            end
+            pos = stop
+            M.tracks[#M.tracks + 1] = T
+        end
+        M.bpm = math.floor(60000000 / M.tempo + 0.5)
+        return M
+    end
+
+    -- not MIDI -> ky tu phim (61 phim: C2..C7 = MIDI 36..96, ngoai khoang thi gap quang tam)
+    local WHITE_PC = { [0] = 0, [2] = 1, [4] = 2, [5] = 3, [7] = 4, [9] = 5, [11] = 6 }
+    local SHARP_PC = { [1] = 0, [3] = 1, [6] = 3, [8] = 4, [10] = 5 }
+    local function NoteChar(n)
+        while n < 36 do n = n + 12 end
+        while n > 96 do n = n - 12 end
+        local rel = n - 36
+        local oct, pc = math.floor(rel / 12), rel % 12
+        local wi, sharp
+        if WHITE_PC[pc] then wi, sharp = WHITE_PC[pc], false
+        else wi, sharp = SHARP_PC[pc], true end
+        local idx = oct * 7 + wi + 1
+        if idx > #W then idx, sharp = #W, false end
+        return Encode(idx, sharp)
+    end
+
+    -- luoi 1/16 nhac: 1 slot = 1 not dinh lien nhau, 2 slot = 1 dau cach
+    local function MidiToSheet(M, TrackIdx, MaxChord)
+        local grid, slots = {}, {}
+        for ti, T in ipairs(M.tracks) do
+            if TrackIdx == 0 or TrackIdx == ti then
+                for _, nt in ipairs(T.notes) do
+                    local slot = math.floor(nt.tick / M.div * 4 + 0.5)
+                    if not grid[slot] then grid[slot] = {}; slots[#slots + 1] = slot end
+                    grid[slot][#grid[slot] + 1] = nt.n
+                end
+            end
+        end
+        table.sort(slots)
+
+        local out, line = {}, 0
+        for k, slot in ipairs(slots) do
+            local ns = grid[slot]
+            table.sort(ns, function(a, b) return a > b end)      -- not cao truoc (giu giai dieu)
+            local chars, seen = {}, {}
+            for _, n in ipairs(ns) do
+                if #chars >= MaxChord then break end
+                local c = NoteChar(n)
+                if not seen[c] then seen[c] = true; chars[#chars + 1] = c end
+            end
+            out[#out + 1] = (#chars > 1) and ('[' .. table.concat(chars) .. ']') or chars[1]
+            line = line + 1
+
+            local nxt = slots[k + 1]
+            if nxt then
+                local g = nxt - slot
+                if g > 1 then
+                    local sep = ' ' .. string.rep('|', math.floor((g - 2) / 2)) .. string.rep(' ', (g - 2) % 2)
+                    if line >= 8 then sep = '\n' .. sep:sub(2); line = 0 end
+                    out[#out + 1] = sep
+                end
+            end
+        end
+        return table.concat(out)
+    end
+    -- ---------- UI ----------
+    Library:SetConfigScope(false)
+
+    local SetGroup = Tab:CreateGroup('Piano', 'Left', false)
+    local OptSec = SetGroup:CreateSection('Cai dat')
+    OptSec:CreateDropdown('Che do piano', MODES, MODES[1], 0.25, function(V)
+        P.Mode = (V == MODES[2]) and 2 or 1
+    end)
+    OptSec:CreateDropdown('Dich quang tam', { '-2', '-1', '0', '+1', '+2' }, '0', 0.25, function(V)
+        P.Octave = tonumber(V) or 0
+    end)
+    OptSec:CreateSlider('Toc do (BPM)', 40, 300, 120, BLUE, function(V) P.BPM = V end)
+    OptSec:CreateSlider('Cho truoc khi chay (s)', 0, 10, 3, BLUE, function(V) P.Delay = V end)
+    OptSec:CreateToggle('Khoa di chuyen khi chay', true, BLUE, 0.25, function(V) P.LockMove = V end)
+    
+    local SheetSec = SetGroup:CreateSection('Sheet')
+    local Area = SheetSec:CreateTextArea('Sheet', 'Dan sheet vao day, vd: [tu] y t e', function() end, 130)
+    local NameBox = SheetSec:CreateTextbox('Ten sheet', 'Nhap ten de luu', function() end)
+
+    SheetSec:CreateButton('Chay sheet trong o nhap', function()
+        Play(Convert(Area:Get(), P.Mode, P.Octave))
+    end)
+    SheetSec:CreateButton('Convert va luu', function()
+        local N = Clean(NameBox:Get())
+        if N == '' then Bad('Nhap ten sheet truoc.') return end
+        local Text = Area:Get()
+        if Text:gsub('%s', '') == '' then Bad('Sheet trong.') return end
+        writefile(PathOf(N), Convert(Text, P.Mode, P.Octave))
+        Notify('Da luu: ' .. N)
+        P.Refresh()
+    end)
+    SheetSec:CreateButton('Dung', Stop)
+
+    local SaveGroup = Tab:CreateGroup('Sheet da luu', 'Right', false)
+    local SaveSec = SaveGroup:CreateSection('Danh sach (.txt)')
+    local Drop = SaveSec:CreateDropdown('Sheet da luu', ListSheets(), nil, 0.25, function(V) P.Selected = V end)
+
+    function P.Refresh()
+        task.spawn(function()
+            Drop:UpdateDropdown(ListSheets())
+            Drop:Reset()
+            P.Selected = ''
+        end)
+    end
+
+    local function ReadSel()
+        if P.Selected == '' or not isfile(PathOf(P.Selected)) then
+            Bad('Chon 1 sheet trong danh sach truoc.')
+            return nil
+        end
+        return readfile(PathOf(P.Selected))
+    end
+
+    SaveSec:CreateButton('Chay sheet da chon', function()
+        local T = ReadSel()
+        if T then Play(T) end            -- file da convert san, chay nguyen
+    end)
+    SaveSec:CreateButton('Nap vao o nhap', function()
+        local T = ReadSel()
+        if T then Area:Set(T); NameBox:Set(P.Selected) end
+    end)
+    SaveSec:CreateButton('Dung', Stop)
+    SaveSec:CreateButton('Xoa sheet da chon', function()
+        if P.Selected == '' then Bad('Chon 1 sheet truoc.') return end
+        local Target = P.Selected
+        Library:CreatePrompt('TwoButton', 'Delete Sheet', 'Xoa sheet "' .. Target .. '"?', {
+            'No', function() end,
+            'Yes', function()
+                pcall(delfile, PathOf(Target))
+                P.Refresh()
+            end
+        })
+    end)
+    SaveSec:CreateButton('Lam moi danh sach', P.Refresh)
+    -- ---------- UI: MIDI ----------
+    local MidGroup = Tab:CreateGroup('Convert MIDI', 'Right', false)
+    local MidSec = MidGroup:CreateSection('File .mid')
+    local TrackDrop
+
+    local function LoadMidi(Name)
+        local Path = MidMap[Name]
+        if not Path then return end
+        task.spawn(function()
+            local ok, M, err = pcall(function() return ParseMidi(readfile(Path)) end)
+            if not ok then Bad('Loi doc MIDI: ' .. tostring(M)) return end
+            if not M then Bad(tostring(err)) return end
+            P.Midi, P.MidiName, P.Track = M, Name, 0
+            local Labels = { 'Tat ca track' }
+            for i, T in ipairs(M.tracks) do
+                if #T.notes > 0 then
+                    local Nm = tostring(T.name):gsub('[^ -~]', '')
+                    Labels[#Labels + 1] = ('%d: %s (%d not)'):format(i, Nm, #T.notes)
+                end
+            end
+            TrackDrop:UpdateDropdown(Labels)
+            TrackDrop:Reset()
+            Notify(('Da doc %s: %d track, BPM goc %d'):format(Name, #Labels - 1, M.bpm))
+        end)
+    end
+
+    local MidDrop = MidSec:CreateDropdown('File MIDI', ListMidi(), nil, 0.25, function(V)
+        if V and V ~= '' then LoadMidi(V) end
+    end)
+    TrackDrop = MidSec:CreateDropdown('Track MIDI', { 'Tat ca track' }, nil, 0.25, function(V)
+        P.Track = tonumber(tostring(V):match('^(%d+):')) or 0
+    end)
+    MidSec:CreateSlider('Toi da not / hop am', 1, 6, 3, BLUE, function(V) P.MaxChord = V end)
+
+    MidSec:CreateButton('Convert MIDI (luu thanh sheet)', function()
+        if not P.Midi then Bad('Chon file MIDI truoc.') return end
+        local Sheet = MidiToSheet(P.Midi, P.Track or 0, P.MaxChord or 3)
+        if Sheet == '' then Bad('Track nay khong co not.') return end
+        Sheet = Convert(Sheet, P.Mode, P.Octave)        -- ap dung che do piano + quang tam dang chon
+        Area:Set(Sheet)
+        local N = Clean(NameBox:Get())
+        if N == '' then N = Clean(P.MidiName) end
+        if N == '' then N = 'midi' end
+        writefile(PathOf(N), Sheet)
+        P.Refresh()
+        Notify(('Da luu "%s". BPM goc %d - chinh slider Toc do cho khop.'):format(N, P.Midi.bpm))
+    end)
+    MidSec:CreateButton('Lam moi danh sach MIDI', function()
+        task.spawn(function()
+            MidDrop:UpdateDropdown(ListMidi())
+            MidDrop:Reset()
+        end)
+    end)
+
+    for _, N in ipairs({ 'File MIDI', 'Track MIDI' }) do
+        pcall(function() Library:IgnoreConfig(N) end)
+    end
+    for _, N in ipairs({ 'Sheet', 'Ten sheet', 'Sheet da luu', 'Che do piano', 'Dich quang tam' }) do
+        pcall(function() Library:IgnoreConfig(N) end)
+    end
+    Library:SetConfigScope(true)
+
+    env.BBHPianoShutdown = function()
+        P.Alive = false
+        Lock(false)
+        P.Run = P.Run + 1
+        SendKey(false, Enum.KeyCode.LeftShift)
+        pcall(function() VIM:Destroy() end)
+    end
+end
+-- ===================== REMOTE SPY (kiểu SimpleSpy) =====================
+local function BuildSpyTab(Tab)
+    local Spy = {
+     --   On = false, LogExec = false, AutoBlock = false, Info = true,
+        On = true, LogExec = false, AutoBlock = false, Info = true,
+        Logs = {}, Count = 0, Selected = nil, Max = 150, Dirty = false, Alive = true,
+        Blacklist = {}, Blocklist = {}, History = {}, Excluded = {},
+    }
+
+    -- ---------- serializer gọn ----------
+    local function Q(s) return string.format('%q', s):gsub('\\\n', '\\n') end
+    local function PathOf(i)
+        if i == nil then return 'nil' end
+        if i == game then return 'game' end
+        if i == workspace then return 'workspace' end
+        local chain, cur = {}, i
+        while cur and cur ~= game do table.insert(chain, 1, cur); cur = cur.Parent end
+        if cur ~= game then return 'nil --[[ instance ngoài game: ' .. i.Name .. ' ]]' end
+        local first = chain[1]
+        local out
+        if first == workspace then out = 'workspace'
+        else out = 'game:GetService("' .. first.ClassName .. '")' end
+        for k = 2, #chain do
+            local n = chain[k].Name
+            if n:match('^[%a_][%w_]*$') then out = out .. '.' .. n
+            else out = out .. ':FindFirstChild(' .. Q(n) .. ')' end
+        end
+        return out
+    end
+
+    local V2S
+    local function T2S(t, depth, seen)
+        if seen[t] then return '{} --[[vòng lặp]]' end
+        if depth > 6 then return '{} --[[quá sâu]]' end
+        seen[t] = true
+        local pad, parts, n = string.rep('    ', depth + 1), {}, 0
+        for k, v in next, t do
+            n = n + 1
+            if n > 200 then parts[#parts + 1] = pad .. '-- ... còn nữa'; break end
+            local ks
+            if type(k) == 'string' and k:match('^[%a_][%w_]*$') then ks = k
+            else ks = '[' .. V2S(k, depth + 1, seen) .. ']' end
+            parts[#parts + 1] = pad .. ks .. ' = ' .. V2S(v, depth + 1, seen)
+        end
+        seen[t] = nil
+        if #parts == 0 then return '{}' end
+        return '{\n' .. table.concat(parts, ',\n') .. '\n' .. string.rep('    ', depth) .. '}'
+    end
+
+    function V2S(v, depth, seen)
+        depth, seen = depth or 0, seen or {}
+        local t = typeof(v)
+        if t == 'string' then return Q(v)
+        elseif t == 'number' then
+            if v ~= v then return '0/0' elseif v == math.huge then return 'math.huge'
+            elseif v == -math.huge then return '-math.huge' end
+            return tostring(v)
+        elseif t == 'boolean' or t == 'nil' then return tostring(v)
+        elseif t == 'Instance' then return PathOf(v)
+        elseif t == 'Vector3' then return ('Vector3.new(%s, %s, %s)'):format(v.X, v.Y, v.Z)
+        elseif t == 'Vector2' then return ('Vector2.new(%s, %s)'):format(v.X, v.Y)
+        elseif t == 'CFrame' then return 'CFrame.new(' .. table.concat({ v:GetComponents() }, ', ') .. ')'
+        elseif t == 'Color3' then return ('Color3.new(%s, %s, %s)'):format(v.R, v.G, v.B)
+        elseif t == 'UDim2' then return ('UDim2.new(%s, %s, %s, %s)'):format(v.X.Scale, v.X.Offset, v.Y.Scale, v.Y.Offset)
+        elseif t == 'UDim' then return ('UDim.new(%s, %s)'):format(v.Scale, v.Offset)
+        elseif t == 'BrickColor' then return 'BrickColor.new(' .. Q(v.Name) .. ')'
+        elseif t == 'EnumItem' then return tostring(v)
+        elseif t == 'table' then return T2S(v, depth, seen)
+        elseif t == 'function' then return 'function() end --[[function]]'
+        end
+        return t .. '(' .. tostring(v) .. ') --[[không hỗ trợ]]'
+    end
+
+    local function GenScript(log)
+        local a = log.args
+        local body = {}
+        for i = 1, a.n do body[i] = V2S(a[i], 0, {}) end
+        local out = 'local args = {\n'
+        for i = 1, a.n do out = out .. '    ' .. body[i]:gsub('\n', '\n    ') .. (i < a.n and ',' or '') .. '\n' end
+        out = out .. '}\n\n' .. PathOf(log.remote) .. ':' .. log.method .. '(unpack(args, 1, ' .. a.n .. '))'
+        if log.blocked then out = '-- REMOTE NÀY ĐÃ BỊ CHẶN, KHÔNG GỬI LÊN SERVER\n\n' .. out end
+        return out
+    end
+
+    -- ---------- UI (bố cục SimpleSpy) ----------
+    Spy.Advanced = false
+
+    Library:SetConfigScope(false)
+    Tab:EnableWide()
+    local Sec = Tab:CreateSection('SimpleSpy')
+    local Panel = Sec:CreateSpyPanel('SimpleSpy', 230, 640)
+    Library:SetConfigScope(true)
+
+    local function Notify(m) pcall(function() Library:CreateNotification('Remote Spy', m, 2) end) end
+    local function Sel()
+        if not Spy.Selected then Notify('Chưa chọn remote'); return nil end
+        return Spy.Selected
+    end
+    local function Select(L)
+        Spy.Selected = L
+        L.script = L.script or GenScript(L)
+        Panel:SetText(L.script)
+    end
+
+    -- nút bật/tắt có hiển thị trạng thái
+    local function Tog(label, key, onChange)
+        local b
+        b = Panel:AddButton(label .. ': ' .. (Spy[key] and 'ON' or 'OFF'), function()
+            Spy[key] = not Spy[key]
+            b:SetText(label .. ': ' .. (Spy[key] and 'ON' or 'OFF'))
+            if onChange then onChange(Spy[key]) end
+        end)
+        return b
+    end
+
+    Tog('Spy', 'On')
+    Panel:AddButton('Copy Code', function()
+        if setclipboard then setclipboard(Panel:GetText()); Notify('Đã copy code') end
+    end)
+    Panel:AddButton('Copy Remote', function()
+        local L = Sel(); if L and setclipboard then setclipboard(PathOf(L.remote)); Notify('Đã copy path') end
+    end)
+    Panel:AddButton('Run Code', function()
+        local L = Sel(); if not L then return end
+        local ok, err = pcall(function()
+            if L.remote.ClassName == 'RemoteEvent' then L.remote:FireServer(unpack(L.args, 1, L.args.n))
+            else L.remote:InvokeServer(unpack(L.args, 1, L.args.n)) end
+        end)
+        Notify(ok and 'Đã chạy' or ('Lỗi: ' .. tostring(err)))
+    end)
+    Panel:AddButton('Get Script', function()
+        local L = Sel(); if not L then return end
+        if L.caller and setclipboard then setclipboard(PathOf(L.caller)); Notify('Đã copy script gọi remote')
+        else Notify('Không tìm được script gọi') end
+    end)
+    Panel:AddButton('Function Info', function()
+        local L = Sel(); if not L then return end
+        local lines = {
+            '-- Function info', '-- remote: ' .. PathOf(L.remote), '-- method: ' .. L.method,
+            '-- script: ' .. (L.caller and PathOf(L.caller) or 'không rõ'),
+        }
+        if L.func then
+            if getinfo then
+                local ok, inf = pcall(getinfo, L.func)
+                if ok and type(inf) == 'table' then
+                    lines[#lines + 1] = '-- source: ' .. tostring(inf.source or inf.short_src)
+                    lines[#lines + 1] = '-- line: ' .. tostring(inf.currentline or inf.linedefined)
+                    lines[#lines + 1] = '-- name: ' .. tostring(inf.name)
+                end
+            end
+            if Spy.Advanced then
+                if getconstants then
+                    local ok, c = pcall(getconstants, L.func)
+                    if ok then lines[#lines + 1] = '\n-- constants:\nlocal constants = ' .. V2S(c, 0, {}) end
+                end
+                if getupvalues then
+                    local ok, u = pcall(getupvalues, L.func)
+                    if ok then lines[#lines + 1] = '\n-- upvalues:\nlocal upvalues = ' .. V2S(u, 0, {}) end
+                end
+                if getconnections and L.remote.ClassName == 'RemoteEvent' then
+                    local ok, cons = pcall(getconnections, L.remote.OnClientEvent)
+                    if ok then lines[#lines + 1] = '\n-- OnClientEvent connections: ' .. #cons end
+                end
+            end
+        else
+            lines[#lines + 1] = '-- (không có function info: bật "Info" trước khi remote được gọi)'
+        end
+        Panel:SetText(table.concat(lines, '\n'))
+    end)
+    Panel:AddButton('Clr Logs', function()
+        table.clear(Spy.Logs); Spy.Selected = nil; Spy.Count = 0
+        Panel:ClearLogs(); Panel:SetText('')
+        Notify('Đã xoá logs')
+    end)
+    Panel:AddButton('Exclude (i)', function()
+        local L = Sel(); if L then Spy.Blacklist[L.remote] = true; Notify('Đã loại remote này') end
+    end)
+    Panel:AddButton('Exclude (n)', function()
+        local L = Sel(); if L then Spy.Blacklist[L.remote.Name] = true; Notify('Đã loại theo tên') end
+    end)
+    Panel:AddButton('Clr Blacklist', function() Spy.Blacklist = {}; Notify('Đã xoá blacklist') end)
+    Panel:AddButton('Block (i)', function()
+        local L = Sel(); if L then Spy.Blocklist[L.remote] = true; Notify('Đang chặn remote này') end
+    end)
+    Panel:AddButton('Block (n)', function()
+        local L = Sel(); if L then Spy.Blocklist[L.remote.Name] = true; Notify('Đang chặn theo tên') end
+    end)
+    Panel:AddButton('Clr Blocklist', function() Spy.Blocklist = {}; Notify('Đã xoá blocklist') end)
+    Panel:AddButton('Decompile', function()
+        local L = Sel(); if not L then return end
+        if not decompile then Notify('Executor không có decompile'); return end
+        if not L.caller then Notify('Không có script nguồn'); return end
+        Panel:SetText('-- Decompiling...')
+        task.spawn(function()
+            local ok, src = pcall(decompile, L.caller)
+            Panel:SetText(ok and src or ('-- Lỗi: ' .. tostring(src)))
+        end)
+    end)
+    Tog('Info', 'Info')
+    Tog('Autoblock', 'AutoBlock', function() Spy.History = {}; Spy.Excluded = {} end)
+    Tog('LogCaller', 'LogExec')
+    Tog('Adv Info', 'Advanced')
+    Panel:SetTips({
+        ['Spy'] = 'Bật/tắt việc ghi lại remote.\nBật = mọi lệnh game gửi lên server sẽ hiện ở cột bên trái.\nTắt = ngừng ghi. Phải bật thì mới thấy remote.',
+
+        ['Copy Code'] = 'Copy toàn bộ code đang hiện ở ô bên phải vào clipboard.\nDán vào executor để chạy lại lệnh đó.',
+
+        ['Copy Remote'] = 'Copy đường dẫn của remote đang chọn.\nVí dụ: game:GetService("ReplicatedStorage").Remotes.Buy',
+
+        ['Run Code'] = 'Gọi lại remote đang chọn với đúng tham số đã ghi.\nDùng để thử lại hoặc lặp lại hành động đó (vd mua đồ, nhặt đồ).',
+
+        ['Get Script'] = 'Copy đường dẫn của SCRIPT đã gọi remote này.\nGiúp biết script nào trong game gửi lệnh. Có thể không tìm được tuỳ executor.',
+
+        ['Function Info'] = 'Hiện thông tin hàm đã gọi remote: script, dòng, tên hàm.\nBật "Adv Info" để xem thêm constants và upvalues.',
+
+        ['Clr Logs'] = 'Xoá hết danh sách remote đã ghi và xoá ô code.',
+
+        ['Exclude (i)'] = 'Ngừng ghi đúng remote đang chọn.\nGame vẫn gửi lệnh bình thường, chỉ là spy không hiện nữa.',
+
+        ['Exclude (n)'] = 'Ngừng ghi MỌI remote có cùng TÊN với remote đang chọn.\nTiện khi nhiều remote trùng tên gây rối danh sách.',
+
+        ['Clr Blacklist'] = 'Xoá danh sách Exclude.\nSpy sẽ ghi lại tất cả remote như bình thường.',
+
+        ['Block (i)'] = 'CHẶN remote đang chọn: game gọi nhưng lệnh KHÔNG được gửi lên server.\nCẩn thận, chặn nhầm có thể làm game lỗi.',
+
+        ['Block (n)'] = 'CHẶN mọi remote có cùng TÊN với remote đang chọn.\nLệnh sẽ không gửi lên server.',
+
+        ['Clr Blocklist'] = 'Bỏ chặn tất cả remote đã Block.',
+
+        ['Decompile'] = 'Giải mã script đã gọi remote và hiện code ở ô bên phải.\nCần executor có hỗ trợ decompile.',
+
+        ['Info'] = 'Bật = lưu thêm thông tin script/hàm đã gọi remote (cho Get Script, Function Info, Decompile).\nTắt nếu game bị lag khi bật spy.',
+
+        ['Autoblock'] = 'Tự bỏ qua remote bị gọi liên tục (spam) để danh sách không bị ngập.\nChỉ ngừng ghi, không chặn lệnh của game.',
+
+        ['LogCaller'] = 'Bật = ghi cả remote do script của BẠN (executor) gọi.\nTắt = chỉ ghi remote do game gọi.',
+
+        ['Adv Info'] = 'Bật = Function Info hiện thêm constants, upvalues, connections.\nNặng hơn, chỉ dùng khi cần soi sâu.',
+    })
+
+    -- ---------- hook ----------
+    local Queue = {}
+    local function AddLog(remote, method, args, caller, func)
+        if Spy.Blacklist[remote] or Spy.Blacklist[remote.Name] then return end
+        if Spy.AutoBlock then
+            if Spy.Excluded[remote] then return end
+            local h = Spy.History[remote]
+            if not h then h = { last = 0, bad = 0 }; Spy.History[remote] = h end
+            if os.clock() - h.last < 1 then
+                h.bad = h.bad + 1
+                if h.bad > 3 then Spy.Excluded[remote] = true end
+                h.last = os.clock()
+                return
+            end
+            h.bad = 0; h.last = os.clock()
+        end
+        Spy.Count = Spy.Count + 1
+        local L = {
+            id = Spy.Count, remote = remote, method = method, args = args,
+            caller = caller, func = func,
+            blocked = Spy.Blocklist[remote] or Spy.Blocklist[remote.Name] or false,
+        }
+        L.row = Panel:AddLog(remote.Name, method == 'FireServer' and 'event' or 'function', function()
+            Select(L)
+        end)
+        table.insert(Spy.Logs, L)
+        if #Spy.Logs > Spy.Max then table.remove(Spy.Logs, 1) end
+    end
+
+    if hookmetamethod and getnamecallmethod and newcclosure then
+        local old
+        old = hookmetamethod(game, '__namecall', newcclosure(function(self, ...)
+            local m = getnamecallmethod()
+            if Spy.On and (m == 'FireServer' or m == 'InvokeServer') then print('[spy hook]', m) end
+            if Spy.Alive and (m == 'FireServer' or m == 'InvokeServer') and typeof(self) == 'Instance' then
+                local cls = self.ClassName
+               -- if cls == 'RemoteEvent' or cls == 'RemoteFunction' then
+                if cls == 'RemoteEvent' or cls == 'RemoteFunction' or cls == 'UnreliableRemoteEvent' then                    
+                    local mine = checkcaller and checkcaller()
+                    local logIt = Spy.On and (Spy.LogExec or not mine)
+                    local blocked = Spy.Blocklist[self] or Spy.Blocklist[self.Name]
+                    if logIt then
+                        local args = table.pack(...)
+                        local caller, func
+                        if Spy.Info then
+                            pcall(function()
+                                caller = getcallingscript and getcallingscript() or nil
+                                func = debug.info(2, 'f')
+                            end)
+                        end
+                
+                        if #Queue < 300 then
+                            Queue[#Queue + 1] = { self, m, args, caller, func }
+                        end
+                    end
+                    if blocked and not mine then return end
+                end
+            end
+            if setnamecallmethod then setnamecallmethod(m) end
+            return old(self, ...)
+        end))
+    else
+        Notify('Executor không hỗ trợ hookmetamethod, spy không hoạt động')
+    end
+    -- vẽ log trong luồng của hub (không dùng luồng của game để tạo Instance)
+    Track(RunService.Heartbeat:Connect(function()
+        local n = 0
+        while n < 10 and #Queue > 0 do
+            n = n + 1
+            local It = table.remove(Queue, 1)
+            pcall(AddLog, It[1], It[2], It[3], It[4], It[5])
+        end
+    end))
+    env.BBHSpyShutdown = function() Spy.Alive = false; Spy.On = false end
+end
+
 local function BuildLocalTab(Tab)
     -- ---------- GROUP 1: MOVEMENT VALUES (trái) ----------
     local MoveGroup = Tab:CreateGroup('Movement', 'Left', false)
@@ -5774,7 +6839,7 @@ local function BuildLocalTab(Tab)
         else
             StopSwim()
         end
-    end, { Tooltip = 'Bơi trên không: W/A/S/D theo camera, Space bay lên, thả phím thì đứng yên', Keybind = 'X' })
+    end, { Tooltip = 'Bơi trên không: W/A/S/D theo camera, Space bay lên, thả phím thì đứng yên' })
     Library:IgnoreConfig('Swim')
 
     local AudioSec = AbGroup:CreateSection('Audio')
@@ -5820,10 +6885,14 @@ local function BuildLocalTab(Tab)
 
 
     local GodToggle
+
     GodToggle = CharSec:CreateToggle('God Mode', false, BLUE, 0.25, function(v)
         GodOn = v
         if not v then RestoreGod() end
-    end, { Tooltip = 'Máu vô hạn + tắt CanTouch (anti damage chạm)' })
+    end, { Tooltip = 'Tắt CanTouch của nhân vật (chống sát thương do chạm)', Keybind = 'X' })
+
+             
+
 
     CharSec:CreateButton('Reset character (die)', function()
         if GodOn then
@@ -5852,7 +6921,26 @@ local function BuildLocalTab(Tab)
         env.BBHMisc.Fling(v)
     end, { Tooltip = 'Tắt va chạm của người khác với bạn để không bị fling bay' })
 
+    local FunGroup = Tab:CreateGroup('Fun', 'left', false)
 
+    local InfSec = FunGroup:CreateSection('Infinity')
+    InfSec:CreateToggle('Infinity', false, BLUE, 0.25, function(v) InfOn = v end,
+        { Tooltip = 'Local: đẩy model/NPC/đạn' })
+    InfSec:CreateSlider('Infinity radius', 5, 100, 25, BLUE, function(v) InfRadius = v end)
+    InfSec:CreateSlider('Infinity force', 10, 200, 80, BLUE, function(v) InfForce = v end)
+
+    local RideSec = FunGroup:CreateSection('Ride')
+    RideSec:CreateToggle('Ride (click to ride)', false, BLUE, 0.25, function(v)
+        Ride.On = v
+        if not v then Ride.Stop() end
+    end, { Tooltip = 'Bật rồi click vào model sống để cưỡi + điều khiển. Click người chơi = chỉ ngồi lên đầu' })
+    Library:IgnoreConfig('Ride (click to ride)')
+    RideSec:CreateSlider('Ride speed', 5, 100, 24, BLUE, function(v) Ride.Speed = v end)
+    RideSec:CreateToggle('Ride: control players too', false, BLUE, 0.25, function(v)
+        Ride.ControlPlayers = v
+    end, { Tooltip = 'Mặc định ngồi đầu người chơi là không điều khiển' })
+    Library:IgnoreConfig('Ride: control players too')
+    RideSec:CreateButton('Dismount (xuống)', function() Ride.Stop() end)
 
     -- respawn: dọn trạng thái cũ, lấy lại mặc định
     Track(Player.CharacterAdded:Connect(function()
@@ -6392,13 +7480,34 @@ if not IsDoors then
         'visual', false, 'rbxassetid://95542793921196',
         Vector2.new(0, 0), Vector2.new(0, 0)
     )
+    env.BBH_Step(55, "Local tab...")
     BuildLocalTab(LocalTab)
-
+    env.BBH_Step(62, "Visual tab...")
     BuildVisualTab(VisualTab)
+    local SpyTab = Window:CreateTab(
+        'remote spy', false, 'rbxassetid://12643256117',   -- đổi icon nếu muốn
+        Vector2.new(0, 0), Vector2.new(0, 0)
+    )
+   -- BuildSpyTab(SpyTab)    
+    local ok, err = pcall(BuildSpyTab, SpyTab)
+    if not ok then
+        warn('[RemoteSpy] ' .. tostring(err))
+        pcall(function() Library:CreateBadNotification('Remote Spy lỗi', tostring(err), 10) end)
+    end
+    local PianoTab = Window:CreateTab(
+        'piano', false, 'rbxassetid://16400334678',   -- đổi icon nếu muốn
+        Vector2.new(0, 0), Vector2.new(0, 0)
+    )
+    local okP, errP = pcall(BuildPianoTab, PianoTab)
+    if not okP then
+        warn('[Piano] ' .. tostring(errP))
+        pcall(function() Library:CreateBadNotification('Piano loi', tostring(errP), 10) end)
+    end
     local AnimTab = Window:CreateTab(
         'animation', false, 'rbxassetid://9405928221',
         Vector2.new(0, 0), Vector2.new(0, 0)
     )
+    env.BBH_Step(70, "Animations...")
     BuildAnimationTab(AnimTab)
 
 
@@ -6407,6 +7516,7 @@ if not IsDoors then
         'building', false, 'rbxassetid://126720711478092',      -- đổi icon nếu muốn
         Vector2.new(0, 0), Vector2.new(0, 0)
     )
+    env.BBH_Step(76, "Building tools...")
     env.BBHBuild.UI(BuildTab)
 
 
@@ -6969,15 +8079,101 @@ local function BuildBlitz()
 
     Library:SetConfigScope(true)
 end
-
+env.BBH_Step(80, "Game modules...")
 if IsBlitz then BuildBlitz() end
+-- ===================== 99 NIGHTS (khung UI, callback để trống) =====================
+local function BuildNights()
+    local ICON = 'rbxassetid://109034500262655'      -- đổi icon nếu muốn
+    local S = {
+        Alive = true,
+        Farm = false, FarmMode = 'Mob gần nhất',
+        HungerOn = false, HungerLevel = 40, HungerFallback = false,
+        BringMode = 'Tất cả', BringItem = nil,
+        Aura = false,
+        AuraRange = 20,
+    }
+    env.BBHNights = S
+
+    local function Todo(Name)                    -- nút chưa có logic thì báo
+        Library:CreateNotification(Name, 'Chưa gắn chức năng.', 3)
+    end
+
+    Library:SetConfigScope(false)                -- không lưu vào config chính
+
+    local Tab = Window:CreateTab('99 nights', false, ICON, Vector2.new(0, 0), Vector2.new(0, 0))
+
+    -- ---------- FARM ----------
+    local GFarm = Tab:CreateGroup('Farm', 'Left', false)
+    local SecFarm = GFarm:CreateSection('Auto farm')
+    SecFarm:CreateToggle('Auto farm', false, BLUE, 0.25, function(v)
+        S.Farm = v
+        -- TODO: bật / tắt vòng lặp farm của bạn
+    end, { Tooltip = 'Công tắc tổng cho farm' })
+    SecFarm:CreateDropdown('Farm mode', { 'Mob gần nhất', 'Chỉ thỏ', 'Chỉ cây' }, 'Mob gần nhất', 0.25, function(v)
+        S.FarmMode = v
+    end)
+
+    local SecAura = GFarm:CreateSection('Aura')
+    SecAura:CreateToggle('Mob aura', false, BLUE, 0.25, function(v)
+        S.Aura = v
+        -- TODO
+    end, { Tooltip = 'Bật / tắt aura đánh mob', Keybind = 'X' })
+    SecAura:CreateSlider('Aura range', 5, 60, 20, BLUE, function(v) S.AuraRange = v end)
+
+    -- ---------- HUNGER ----------
+    local GHunger = Tab:CreateGroup('Hunger', 'Left', false)
+    local SecH = GHunger:CreateSection('Auto eat')
+    SecH:CreateToggle('Auto eat', false, BLUE, 0.25, function(v)
+        S.HungerOn = v
+        -- TODO: kiểm tra mức đói, ăn khi thấp hơn S.HungerLevel
+    end)
+    SecH:CreateSlider('Eat when hunger below (%)', 0, 100, 40, BLUE, function(v)
+        S.HungerLevel = v
+    end)
+    SecH:CreateToggle('No food: go find food', false, BLUE, 0.25, function(v)
+        S.HungerFallback = v
+        -- TODO: hết đồ ăn thì chuyển sang chế độ kiếm đồ ăn
+    end)
+
+    -- ---------- BRING ----------
+    local GBring = Tab:CreateGroup('Bring', 'Right', false)
+    local SecB = GBring:CreateSection('Items')
+    SecB:CreateDropdown('Bring mode', { 'Tất cả', 'Theo loại' }, 'Tất cả', 0.25, function(v)
+        S.BringMode = v
+    end)
+    SecB:CreateDropdown('Item type', { 'Log', 'Coal', 'Morsel', 'Steak', 'Sapling' }, nil, 0.25, function(v)
+        S.BringItem = v
+    end)
+    SecB:CreateButton('Bring now', function()
+        -- TODO: dùng S.BringMode / S.BringItem
+        Todo('Bring')
+    end)
+
+    -- ---------- TELEPORT ----------
+    local GTp = Tab:CreateGroup('Teleport', 'Right', false)
+    local SecT = GTp:CreateSection('Places')
+    SecT:CreateButton('Teleport to campfire', function()
+        -- TODO
+        Todo('Campfire')
+    end)
+
+    -- dọn khi unload: tắt mọi cờ để các vòng lặp tự dừng
+    function S.Cleanup()
+        S.Alive = false
+        S.Farm, S.Aura, S.HungerOn = false, false, false
+    end
+
+    Library:SetConfigScope(true)
+end
+
+if IsNights then BuildNights() end
 
 --=================================
 
 ;(function()
 local Lighting = game:GetService('Lighting')
 local function C(r, g, b) return Color3.fromRGB(r, g, b) end
-
+env.BBH_Step(85, "Shader...")
 local Tab = Window:CreateTab('shader', false, 'rbxassetid://105808449128177',   -- đổi icon nếu muốn
     Vector2.new(0, 0), Vector2.new(0, 0))
 
@@ -7177,7 +8373,7 @@ local function Refresh()
         Attach(SkyO, false)
         if #HeldSky > 0 then RestoreGame(HeldSky) end
     end
-    Force('GeoLatitude', on and S.Geo, S.GeoLat)
+    Force('GeographicLatitude', on and S.Geo, S.GeoLat)
     Force('ColorShift_Top', on and S.Shift, S.ShiftTop)
     Force('ColorShift_Bottom', on and S.Shift, S.ShiftBot)
 
@@ -7260,7 +8456,7 @@ local function Report()
         add('Diffuse: ' .. F(Lighting.EnvironmentDiffuseScale) .. '   Specular: ' .. F(Lighting.EnvironmentSpecularScale))
         add('GlobalShadows: ' .. tostring(Lighting.GlobalShadows) .. '   ShadowSoftness: ' .. F(Lighting.ShadowSoftness))
         add('Fog: ' .. F(Lighting.FogStart, 0) .. ' -> ' .. F(Lighting.FogEnd, 0) .. '   color ' .. Cs(Lighting.FogColor))
-        add('GeoLatitude: ' .. F(Lighting.GeoLatitude) .. '   ColorShift top ' .. Cs(Lighting.ColorShift_Top) .. ' / bottom ' .. Cs(Lighting.ColorShift_Bottom))
+        add('GeographicLatitude: ' .. F(Lighting.GeographicLatitude) .. '   ColorShift top ' .. Cs(Lighting.ColorShift_Top) .. ' / bottom ' .. Cs(Lighting.ColorShift_Bottom))
         local sd = Lighting:GetSunDirection()
         add('Sun direction: ' .. F(sd.X) .. ', ' .. F(sd.Y) .. ', ' .. F(sd.Z))
     end)
@@ -7323,7 +8519,7 @@ end
 local UIMAP = {
     Lighting = { ClockTime = true, Brightness = true, ExposureCompensation = true, Ambient = true, OutdoorAmbient = true,
         ColorShift_Top = true, ColorShift_Bottom = true, EnvironmentDiffuseScale = true, EnvironmentSpecularScale = true,
-        GlobalShadows = true, ShadowSoftness = true, FogColor = true, FogStart = true, FogEnd = true, GeoLatitude = true,
+        GlobalShadows = true, ShadowSoftness = true, FogColor = true, FogStart = true, FogEnd = true, GeographicLatitude = true,
         TimeOfDay = 'theo ClockTime', LightingStyle = true, PrioritizeLightingQuality = true },
     BloomEffect = { Intensity = true, Size = true, Threshold = true },
     ColorCorrectionEffect = { Saturation = true, Contrast = true, Brightness = true, TintColor = true },
@@ -7431,7 +8627,7 @@ local function ResetValues()
 end
 
 local Presets = {
-    ['Daytime'] = { Time = true, ClockTime = 14.5, Bright = true, Brightness = 3.1, Exposure = 0,
+    ['Daytime'] = { Time = true, ClockTime = 14.5,Geo = true, GeoLat = 41.7, Bright = true, Brightness = 3.1, Exposure = 0,
         Amb = true, AmbColor = C(0, 0, 0), OutColor = C(145, 128, 95),
         Env = true, Diffuse = 0.58, Spec = 1, Shadow = true, GShadow = true, Soft = 0.04,
         Fog = true, FogStart = 300, FogEnd = 3000, FogColor = C(146, 208, 255),
@@ -7440,7 +8636,7 @@ local Presets = {
         DoF = true, DofFar = 0.75, DofFocus = 0, DofRadius = 10,
         Rays = false, Atmo = false, Sky = false, Future = false },
 
-    ['Sunset'] = { Time = true, ClockTime = 7.1, Bright = true, Brightness = 3.8, Exposure = -0.2,
+    ['Sunset'] = { Time = true, ClockTime = 17.1,Geo = true, GeoLat = 41.7, Bright = true, Brightness = 3.8, Exposure = -0.2,
         Amb = true, AmbColor = C(172, 172, 172), OutColor = C(0, 0, 0),
         Env = true, Diffuse = 0.3, Spec = 0.06, Shadow = true, GShadow = true, Soft = 0.1,
         Bloom = true, BloomInt = 1, BloomSize = 56, BloomThr = 1.8,
@@ -7450,14 +8646,14 @@ local Presets = {
         Atmo = true, AtmoDensity = 0.42, AtmoOffset = 0, AtmoGlare = 0, AtmoHaze = 0, AtmoColor = C(199, 170, 107),
         Sky = false, Future = true },
 
-    ['Night'] = { Time = true, ClockTime = 3, Bright = true, Brightness = 2, Exposure = 0,
+    ['Night'] = { Time = true, ClockTime = 3,Geo = true, GeoLat = 41.7, Bright = true, Brightness = 2, Exposure = 0,
         Amb = true, AmbColor = C(0, 0, 0), OutColor = C(0, 0, 0),
         Env = true, Diffuse = 0, Spec = 0, Shadow = true, GShadow = true, Soft = 0.2,
         DoF = true, DofFar = 0.75, DofFocus = 0, DofRadius = 10,
         Atmo = true, AtmoDensity = 0.56, AtmoOffset = 0, AtmoGlare = 0, AtmoHaze = 0, AtmoColor = C(0, 0, 0),
         Bloom = false, CC = false, Rays = false, Sky = false, Future = true },
 
-    ['Cloudy'] = { Time = true, ClockTime = 17.6, Bright = true, Brightness = 5.6, Exposure = 0.6,
+    ['Cloudy'] = { Time = true, ClockTime = 17.6,Geo = true, GeoLat = 41.7, Bright = true, Brightness = 5.6, Exposure = 0.6,
         Amb = true, AmbColor = C(0, 0, 0), OutColor = C(89, 68, 47),
         Env = true, Diffuse = 0.58, Spec = 1, Shadow = true, GShadow = true, Soft = 0.04,
         Fog = true, FogStart = 300, FogEnd = 3000, FogColor = C(146, 208, 255),
@@ -7466,9 +8662,15 @@ local Presets = {
         Rays = true, RaysInt = 0, RaysSpread = 0.17,
         DoF = true, DofFar = 0.75, DofFocus = 0, DofRadius = 10,
         Atmo = true, AtmoDensity = 0.36, AtmoOffset = 0, AtmoGlare = 0.2, AtmoHaze = 1.5, AtmoColor = C(165, 165, 165),
+
+        Clouds = true,
+        CloudCover = 0.85,
+        CloudDensity = 0.8,
+        CloudColor = C(220, 225, 235),
+
         Sky = false, Future = false },
 
-    ['Shore'] = { Time = true, ClockTime = 17.6, Bright = true, Brightness = 1.9, Exposure = -0.2,
+    ['Shore'] = { Time = true, ClockTime = 17.6,Geo = true, GeoLat = 41.7, Bright = true, Brightness = 1.9, Exposure = -0.2,
         Amb = true, AmbColor = C(109, 117, 135), OutColor = C(36, 47, 58),
         Env = true, Diffuse = 0.17, Spec = 0.64, Shadow = true, GShadow = true, Soft = 0.25,
         Bloom = true, BloomInt = 1, BloomSize = 50, BloomThr = 2.3,
@@ -7478,10 +8680,13 @@ local Presets = {
         Atmo = true, AtmoDensity = 0.36, AtmoOffset = 0, AtmoGlare = 3, AtmoHaze = 1.5, AtmoColor = C(255, 216, 194),
         Sky = false, Future = false },
 }
--- local PresetOrder = { 'Daytime', 'Sunset', 'Night', 'Cloudy', 'Shore' }
-
-local PresetOrder = { 'None', 'Daytime', 'Sunset', 'Night', 'Cloudy', 'Shore' }   -- None = shader mặc định (tắt shader)
-
+local PresetOrder = {
+    'Daytime',
+    'Sunset',
+    'Night',
+    'Cloudy',
+    'Shore'
+}
 local function Over(t)
     for k, v in pairs(t) do if Put[k] then Put[k](v) end end
     Put.On(true)
@@ -7507,7 +8712,7 @@ local function Snap()
         o.Env, o.Diffuse, o.Spec = true, Lighting.EnvironmentDiffuseScale, Lighting.EnvironmentSpecularScale
         o.Shadow, o.GShadow, o.Soft = true, Lighting.GlobalShadows, Lighting.ShadowSoftness
         o.Fog, o.FogStart, o.FogEnd, o.FogColor = true, Lighting.FogStart, Lighting.FogEnd, rgb(Lighting.FogColor)
-        o.Geo, o.GeoLat = true, Lighting.GeoLatitude
+        o.Geo, o.GeoLat = true, Lighting.GeographicLatitude
         o.Shift, o.ShiftTop, o.ShiftBot = true, rgb(Lighting.ColorShift_Top), rgb(Lighting.ColorShift_Bottom)
         o.Style = Lighting.LightingStyle.Name
         o.PrioOn, o.Prio = true, Lighting.PrioritizeLightingQuality
@@ -7651,7 +8856,7 @@ Sld(SF, 'Fog end', 'FogEnd', 0, 10000, 1)
 Col(SF, 'Fog color', 'FogColor')
 
 local SSun = G2:CreateSection('Sun direction & color shift')
-Tog(SSun, 'Override sun latitude', 'Geo', 'GeoLatitude: đổi hướng/đường đi của mặt trời và bóng đổ')
+Tog(SSun, 'Override sun latitude', 'Geo', 'GeographicLatitude: đổi hướng/đường đi của mặt trời và bóng đổ')
 Sld(SSun, 'Geo latitude', 'GeoLat', -90, 90, 0.1, 'Mặc định Roblox ~41.7')
 Tog(SSun, 'Override color shift', 'Shift', 'ColorShift_Top: màu ánh sáng từ trên, Bottom: từ dưới')
 Col(SSun, 'Color shift top', 'ShiftTop')
@@ -8112,6 +9317,7 @@ end
 -- =========================================
 -- SETTINGS folder
 -- =========================================
+env.BBH_Step(92, "Settings...")
 local LibraryFunctions = Window:CreateTab(
     'settings', false, 'rbxassetid://131063614268548',
     Vector2.new(0, 0), Vector2.new(0, 0)
@@ -8126,7 +9332,7 @@ local UIControlGroup = LibraryFunctions:CreateGroup('UI Control', 'Left', false,
 local UISection = UIControlGroup:CreateSection('UI Settings')
 
 
-UISection:CreateKeybind("Minimize / Restore UI", "E", function()
+UISection:CreateKeybind("Minimize / Restore UI", "RightShift", function()
     Library:ToggleUI()
 end, {
     Tooltip = "hide / show UI",
@@ -8347,9 +9553,144 @@ BgSection:CreateButton('Apply Background', function()
     })
 end)
 
+
+
+
+
+
+local PendingBgUrl = ''
+local BG_URL_FILE = 'BB/bg_url.txt'        -- link lần trước (chỉ để điền sẵn vào ô)
+pcall(function() if isfile and isfile(BG_URL_FILE) then PendingBgUrl = readfile(BG_URL_FILE) end end)
+
+local BgImgDD, BgVidDD
+local function RefreshBgLists()
+    if BgImgDD then BgImgDD:UpdateDropdown(Library:ListBackgrounds('img')) end
+    if BgVidDD then BgVidDD:UpdateDropdown(Library:ListBackgrounds('anivid')) end
+end
+
+-- link: chỉ TẢI VỀ, ảnh vào list img, video vào list anivid. KHÔNG đặt nền ngay
+local function DownloadUrlBg(Url)
+    task.spawn(function()
+        Library:CreateNotification('Background', 'Đang tải...', 3)
+        local Ok, Res, Saved = Library:SetUrlBackground(Url, true)
+        if Ok then
+            RefreshBgLists()
+            pcall(function() if writefile then writefile(BG_URL_FILE, Url) end end)
+            local Kind = (Res == 'video') and 'anivid' or 'img'
+            Library:CreateNotification('Background', 'Đã lưu ' .. Saved .. ' vào list ' .. Kind .. '. Chọn trong dropdown để đặt nền.', 6)
+        else
+            Library:CreateBadNotification('Background', tostring(Res), 10)
+        end
+    end)
+end
+
+local function ApplyLocalBg(Kind, Name)
+    task.spawn(function()
+        local Ok, Res = Library:SetFileBackground(Kind, Name)
+        if Ok then
+            Library:CreateNotification('Background', 'Đã đặt nền ' .. Res .. ': ' .. Name, 3)
+        else
+            Library:CreateBadNotification('Background', tostring(Res), 10)
+        end
+    end)
+end
+
+local SelImg, SelVid = nil, nil
+
+local function DeleteLocalBg(Kind, Name)
+    if not Name or Name == '' then
+        Library:CreateBadNotification('Background', 'Chọn file trong danh sách trước.', 4)
+        return
+    end
+    Library:CreatePrompt('TwoButton', 'Xóa nền', 'Xóa file "' .. Name .. '" khỏi ' .. Kind .. '?', {
+        'No', function() end,
+        'Yes', function()
+            local Ok, E = Library:DeleteBackground(Kind, Name)
+            if Ok then
+                if Kind == 'img' then SelImg = nil else SelVid = nil end
+                RefreshBgLists()
+                Library:CreateNotification('Background', 'Đã xóa ' .. Name, 3)
+            else
+                Library:CreateBadNotification('Background', tostring(E), 6)
+            end
+        end
+    })
+end
+
+local OkDD, ErrDD = pcall(function()
+    BgImgDD = BgSection:CreateDropdown('(BB/background/img)', Library:ListBackgrounds('img'), nil, 0.25, function(V)
+        SelImg = (V and V ~= '') and V or nil
+    end)
+    Library:IgnoreConfig('(BB/background/img)')
+    BgSection:CreateButton('Apply ảnh đã chọn', function()
+        if SelImg then ApplyLocalBg('img', SelImg)
+        else Library:CreateBadNotification('Background', 'Chọn ảnh trong list trước.', 4) end
+    end)
+    BgSection:CreateButton('Delete ảnh đã chọn', function() DeleteLocalBg('img', SelImg) end)
+
+    BgVidDD = BgSection:CreateDropdown('(BB/background/anivid)', Library:ListBackgrounds('anivid'), nil, 0.25, function(V)
+        SelVid = (V and V ~= '') and V or nil
+    end)
+    Library:IgnoreConfig('(BB/background/anivid)')
+    BgSection:CreateButton('Apply video đã chọn', function()
+        if SelVid then ApplyLocalBg('anivid', SelVid)
+        else Library:CreateBadNotification('Background', 'Chọn video trong list trước.', 4) end
+    end)
+    BgSection:CreateButton('Delete video đã chọn', function() DeleteLocalBg('anivid', SelVid) end)
+end)
+if not OkDD then
+    warn('[BBH] lỗi dropdown nền: ' .. tostring(ErrDD))
+    Library:CreateBadNotification('Background', 'Lỗi dropdown nền: ' .. tostring(ErrDD), 10)
+end
+
+BgSection:CreateButton('Làm mới danh sách nền có sẵn', function()
+    RefreshBgLists()
+    Library:CreateNotification('Background', 'Đã quét lại 2 thư mục img và anivid.', 3)
+end)
+
+BgSection:CreateTextbox('Background URL', 'Link trực tiếp (png jpg mp4 webm)', function(Value)
+    PendingBgUrl = tostring(Value or '')
+end, { Save = true, Default = PendingBgUrl, ClearOnFocus = false, MaxWidth = 270,
+    Tooltip = 'Dán link ảnh hoặc video. Chỉ tải khi bấm nút Download' })
+
+BgSection:CreateButton('Xem thử URL (không lưu vào list)', function()
+    if PendingBgUrl:gsub('%s', '') == '' then
+        Library:CreateBadNotification('Background', 'Dán link vào ô Background URL trước.', 4)
+        return
+    end
+    task.spawn(function()
+        Library:CreateNotification('Background', 'Đang tải file tạm để xem thử...', 3)
+        local Ok, Res = Library:PreviewUrlBackground(PendingBgUrl)
+        if Ok then
+            Library:CreateNotification('Background', 'Đang xem thử (' .. tostring(Res) .. '). Ưng thì bấm Download để lưu.', 5)
+        else
+            Library:CreateBadNotification('Background', tostring(Res), 10)
+        end
+    end)
+end)
+
+BgSection:CreateButton('Download URL (chỉ tải về list)', function()
+    if PendingBgUrl:gsub('%s', '') == '' then
+        Library:CreateBadNotification('Background', 'Dán link vào ô Background URL trước.', 4)
+        return
+    end
+    DownloadUrlBg(PendingBgUrl)
+end)
+
 BgSection:CreateButton('Remove Background', function()
     Library:RemoveBackground()
 end)
+
+
+
+
+
+
+
+
+
+
+
 
 BgSection:CreateDropdown(
     'Background mode',
@@ -8406,12 +9747,7 @@ end)
 -- Màu ô nhập
 local InputSection = ThemesGroup:CreateSection('Input Boxes')
 
-local InputColorInit = true
-InputSection:CreateColorpicker('Input box color', Color3.fromRGB(50, 50, 50), 0.25, function(Color)
-    if InputColorInit then return end      -- bỏ lần gọi tự động lúc tạo
-    Library:SetInputColor(Color)
-end, {true})
-InputColorInit = false
+
 
 InputSection:CreateButton('Reset input color (follow theme)', function()
     Library:ResetInputColor()
@@ -8607,6 +9943,7 @@ end, {true})
 InputColorInit = false
 
 
+
 Library:SetConfigScope(true)         -- THÊM: sau vòng `for ... Custom Colors ... end`
 -- ===== GROUP 4: UI TEST =====
 local UITestGroup = LibraryFunctions:CreateGroup('UI Test', 'Right', false,'rbxassetid://117220391583627')
@@ -8699,9 +10036,9 @@ local SoundNameBox = PlayerSection:CreateTextbox('Sound name', 'Optional', funct
 Library:IgnoreConfig('Sound ID')
 Library:IgnoreConfig('Sound name')
 
-PlayerSection:CreateSlider('Play volume', 0, 100, 50, Color3.fromRGB(0, 125, 255), function(Value)
-    Library:SetPreviewVolume(Value / 50)
-end)
+-- PlayerSection:CreateSlider('Play volume', 0, 100, 50, Color3.fromRGB(0, 125, 255), function(Value)
+--     Library:SetPreviewVolume(Value / 50)
+-- end)
 
 PlayerSection:CreateButton('Play', function()
     Library:PlaySound(SoundIdBox:Get())
@@ -8778,7 +10115,9 @@ local function RefreshMusic()
         SelectedMusic = ''
     end)
 end
-
+MusicSection:CreateSlider('Play volume', 0, 100, 50, Color3.fromRGB(0, 125, 255), function(Value)
+    Library:SetPreviewVolume(Value / 50)
+end)
 -- bấm vào tên bài trên thanh nhạc thì làm mới danh sách (không reset lựa chọn)
 Library:OnMusicListChanged(function()
     task.spawn(function()
@@ -8880,11 +10219,35 @@ end)
 
 
 Library:SetBackground(DEFAULT_BG_ID, 0.35)
+env.BBH_Step(97, "Loading config...")
 Library:RunAutoLoad()
-Library:PlayStartup('131661992591924', 100)   -- tên file trong BB/music, hoặc ID số, 1 = âm lượng
+Library:PlayStartup('112485797063762', 1)   -- tên file trong BB/music, hoặc ID số, 1 = âm lượng
+-- env.BBH_Step(100, "Done!")
+-- env.BBH_Load.done = true
 
+-- local LoadTime = tick() - LoadStart
+-- Library:CreateNotification('BBH loaded', string.format('Loaded in %.2f seconds', LoadTime), 5)
+env.BBH_Step(100, "Done!")
+env.BBH_Load.done = true
 
 local LoadTime = tick() - LoadStart
-Library:CreateNotification('BBH loaded', string.format('Loaded in %.2f seconds', LoadTime), 5)
+task.spawn(function()
+    local PG = Player:WaitForChild("PlayerGui")
+    local Names = { "SoftPixelSky", "PixelSunsetLoading", "PixelNightLoading", "PixelGalaxyLoading" }
+    local function LoaderAlive()
+        for _, parent in ipairs({ PG, CoreGui }) do
+            for _, n in ipairs(Names) do
+                if parent:FindFirstChild(n) then return true end
+            end
+        end
+        return false
+    end
+    local t0 = os.clock()
+    while LoaderAlive() and os.clock() - t0 < 70 do task.wait(0.1) end   -- chờ ani đóng (tối đa 70s)
 
+    if env.MyHubRunId ~= RunId then return end
+    local g = CoreGui:FindFirstChild(UIName)
+    if g then g.Enabled = true end
+    Library:CreateNotification('BBH loaded', string.format('Loaded in %.2f seconds', LoadTime), 5)
+end)
 end)()
