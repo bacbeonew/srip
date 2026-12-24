@@ -6209,16 +6209,17 @@ end
             end
 
 
-            function Elements:CreateCodeBox(Name, Height, InitialText)
+            function Elements:CreateCodeBox(Name, Height, InitialText, Width)
                 local Name = Name or 'Output'
                 local Height = Height or 200
+                local BoxW = Width or 410
                 local Box = {}
 
                 local Holder = Utility:Create('Frame', {
                     Name = Name..'CodeBoxHolder',
                     Parent = Section,
                     BackgroundColor3 = Theme.PrimaryElementColor,
-                    Size = UDim2.new(0, 410, 0, Height + 24)
+                    Size = UDim2.new(0, BoxW, 0, Height + 24)
                 }, {
                     Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }),
                     Utility:Create('UIStroke', {
@@ -6231,7 +6232,7 @@ end
                     Utility:Create('TextLabel', {
                         Name = 'CodeBoxTitle',
                         BackgroundTransparency = 1,
-                        Size = UDim2.new(0, 410, 0, 22),
+                        Size = UDim2.new(0, BoxW, 0, 22),
                         Font = Enum.Font.Gotham,
                         Text = Name,
                         TextColor3 = Theme.PrimaryTextColor,
@@ -10099,6 +10100,7 @@ end)
 
         local GroupRow, GroupCols
         local GroupCount = 0
+        local FullCount = 0
 
         local function SyncGroupRow()
             if not (GroupRow and GroupRow.Parent) then return end
@@ -10401,15 +10403,18 @@ GroupRow = Utility:Create('Frame', {
         -- Side: 'Left' / 'Right' (bỏ trống: group lẻ bên trái, group chẵn bên phải, xếp chồng)
         -- StartCollapsed: true nếu muốn group đóng sẵn
         --function Sections:CreateGroup(GroupName, Side, StartCollapsed)
-        function Sections:CreateGroup(GroupName, Side, StartCollapsed, Icon, RectOffset, RectSize)
+        function Sections:CreateGroup(GroupName, Side, StartCollapsed, Icon, RectOffset, RectSize, FullWidth)
             local GroupName = GroupName or 'Group'
-            EnsureGroupRow()
+            local IsFull = (Side == 'Full')          -- group trải cả hàng (rộng như cả 2 cột)
+            local GW = IsFull and ((FullWidth or (GROUP_ROW_W - GROUP_PAD * 2)) + GROUP_PAD * 2) or GROUP_W
+            local GS = IsFull and 1 or GROUP_SCALE
+            if IsFull then Sections:EnableWide() else EnsureGroupRow() end
 
             local ColIndex
             if Side == 'Left' then ColIndex = 1
             elseif Side == 'Right' then ColIndex = 2
             else ColIndex = (GroupCount % 2 == 0) and 1 or 2 end
-            GroupCount = GroupCount + 1
+            if IsFull then FullCount = FullCount + 1 else GroupCount = GroupCount + 1 end
 
             -- local Group = Utility:Create('Frame', {
             --     Name = GroupName..'Group',
@@ -10465,12 +10470,12 @@ GroupRow = Utility:Create('Frame', {
 
             local Group = Utility:Create('Frame', {
     Name = GroupName..'Group',
-    Parent = GroupCols[ColIndex].ColumnScaler,
+    Parent = IsFull and Tab or GroupCols[ColIndex].ColumnScaler,
     BackgroundColor3 = GroupBgColor or Utility:Darken(Theme.BackgroundColor),
     BackgroundTransparency = GroupBgT or CurrentTransparency,
     BorderSizePixel = 0,
-    LayoutOrder = GroupCount,
-    Size = UDim2.new(0, GROUP_W, 0, 36 + GROUP_PAD * 2)
+    LayoutOrder = IsFull and (1000 + FullCount) or GroupCount,
+    Size = UDim2.new(0, GW, 0, 36 + GROUP_PAD * 2)
 }, {
     Utility:Create('UICorner', { CornerRadius = UDim.new(0, 6), Name = 'GroupBgCorner' }),
     Utility:Create('UIStroke', {
@@ -10497,7 +10502,7 @@ GroupRow = Utility:Create('Frame', {
         LayoutOrder = -1,
         BackgroundColor3 = Theme.SecondaryElementColor,
         BorderSizePixel = 0,
-        Size = UDim2.new(0, 410, 0, 34)
+        Size = UDim2.new(0, GW - GROUP_PAD * 2, 0, 34)
     }, {
         Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5), Name = 'GroupTitleCorner' }),
         Utility:Create('UIStroke', {
@@ -10559,7 +10564,7 @@ GroupRow = Utility:Create('Frame', {
 })
 
             Group:SetAttribute('IsGroup', true)
-            Group:SetAttribute('ContentScale', GROUP_SCALE)     -- UpdateSectionSize đọc giá trị này
+            Group:SetAttribute('ContentScale', GS)     -- UpdateSectionSize đọc giá trị này
             Group:SetAttribute('Collapsed', false)
             table.insert(GroupFrames, Group)
 
@@ -10579,11 +10584,18 @@ GroupRow = Utility:Create('Frame', {
 
 
 local function SyncGroup()
-    local CS = Group:GetAttribute('ContentScale') or GROUP_SCALE
+    local CS = Group:GetAttribute('ContentScale') or GS
     local S = Group:GetAttribute('Detached') and CS or (MainScale.Scale * CS)
     if S <= 0 then S = 1 end
-    Group.Size = UDim2.new(0, GROUP_W, 0, GroupLayout.AbsoluteContentSize.Y / S + GROUP_PAD * 2)
+    Group.Size = UDim2.new(0, GW, 0, GroupLayout.AbsoluteContentSize.Y / S + GROUP_PAD * 2)
 end
+
+
+
+
+
+
+
 
 
             GroupLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(SyncGroup)
@@ -10630,56 +10642,140 @@ end
 
 
 
-            -- ===== KÉO GROUP RA KHỎI UI / KÉO VÀO LẠI =====
-            local FLOAT_SCALE = 0.9              -- cỡ group khi nổi
-            local Home = GroupCols[ColIndex].ColumnScaler
+
+            -- ===== KÉO GROUP RA KHỎI UI / KÉO VÀO LẠI (cửa sổ nổi có cuộn, - / +, kéo góc) =====
+            local FLOAT_SCALE = 0.9              -- zoom mặc định khi nổi
+            local FLOAT_MAX_H = 380              -- cao tối đa lúc mới kéo ra (dài hơn thì cuộn)
+            local Home = IsFull and Tab or GroupCols[ColIndex].ColumnScaler
             local Float, FloatZ = nil, 5
             local TB = Group.GroupTitleBar
+            local TitleText = TB.GroupTitleText
+            local TBSize = TB.Size
+            local Zoom, FW, FH = FLOAT_SCALE, GW, 300
+
+            -- nút - / + (zoom) cạnh nút đóng/mở, chỉ hiện khi group đang nổi
+            local function MakeBtn(Txt, XOff)
+                return Utility:Create('TextButton', {
+                    Name = 'GroupZoom', Parent = TB, Visible = false,
+                    AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, XOff, 0.5, 0),
+                    Size = UDim2.new(0, 24, 0, 24), BackgroundColor3 = Theme.PrimaryElementColor,
+                    BorderSizePixel = 0, AutoButtonColor = true, Text = Txt,
+                    Font = Enum.Font.GothamBold, TextSize = 18, TextColor3 = Theme.PrimaryTextColor
+                }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
+            end
+            local BtnPlus, BtnMinus = MakeBtn('+', -40), MakeBtn('-', -68)
+
+            local function ApplyZoom()
+                if not Float then return end
+                Zoom = math.clamp(Zoom, 0.5, 1.5)
+                Float.FloatScale.Scale = Zoom
+                Group:SetAttribute('ContentScale', Zoom)
+                task.defer(SyncGroup)
+            end
+            BtnPlus.MouseButton1Click:Connect(function() Zoom = Zoom + 0.1 ApplyZoom() end)
+            BtnMinus.MouseButton1Click:Connect(function() Zoom = Zoom - 0.1 ApplyZoom() end)
 
             local function Dock()
                 if not Float then return end
                 Group:SetAttribute('Detached', false)
-                Group:SetAttribute('ContentScale', GROUP_SCALE)
+                Group:SetAttribute('ContentScale', GS)
+                TB.Parent = Group
+                TB.Size = TBSize
+                TitleText.Size = UDim2.new(1, -44, 1, 0)
+                BtnPlus.Visible, BtnMinus.Visible = false, false
                 Group.Parent = Home
                 Float:Destroy()
                 Float = nil
                 task.defer(SyncGroup)
             end
 
+            local Resizing, RS0, RW0, RH0 = false, nil, 0, 0
+
             local function Undock()
                 if Float then return end
                 local Abs, Off = Group.AbsolutePosition, ScreenProbe.AbsolutePosition
                 FloatZ = FloatZ + 1
+                Zoom = FLOAT_SCALE
+                FW = math.min(GW, 700)
+                FH = math.min(Group.Size.Y.Offset + 58, FLOAT_MAX_H)
                 Float = Utility:Create('Frame', {
                     Name = GroupName..'Float',
                     Parent = Container,
-                    BackgroundTransparency = 1,
+                    BackgroundColor3 = GroupBgColor or Utility:Darken(Theme.BackgroundColor),
+                    BackgroundTransparency = GroupBgT or CurrentTransparency,
                     BorderSizePixel = 0,
-                    AutomaticSize = Enum.AutomaticSize.XY,
-                    Size = UDim2.fromOffset(0, 0),
+                    ClipsDescendants = true,
+                    Size = UDim2.fromOffset(FW, FH),
                     Position = UDim2.fromOffset(Abs.X - Off.X, Abs.Y - Off.Y),
                     ZIndex = FloatZ
                 }, {
-                    Utility:Create('UIScale', { Name = 'FloatScale', Scale = FLOAT_SCALE })
+                    Utility:Create('UIScale', { Name = 'FloatScale', Scale = Zoom }),
+                    Utility:Create('UICorner', { CornerRadius = UDim.new(0, 6) }),
+                    Utility:Create('UIStroke', { Name = 'FloatStroke', ApplyStrokeMode = 'Border', Color = Theme.UIStrokeColor, Thickness = 1 })
                 })
+
+                -- thanh tiêu đề ghim ở trên, nội dung group nằm trong khung cuộn
+                local Scroll = Utility:Create('ScrollingFrame', {
+                    Name = 'FloatScroll', Parent = Float, BackgroundTransparency = 1, BorderSizePixel = 0,
+                    Position = UDim2.fromOffset(0, 48), Size = UDim2.new(1, 0, 1, -48),
+                    CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.XY,
+                    ScrollBarThickness = 5, ScrollBarImageColor3 = Theme.ScrollBarColor,
+                    ScrollingDirection = Enum.ScrollingDirection.XY, Active = true
+                })
+                TB.Parent = Float
+                TB.Position = UDim2.fromOffset(GROUP_PAD, GROUP_PAD)
+                TB.Size = UDim2.new(1, -GROUP_PAD * 2, 0, 34)
+                TitleText.Size = UDim2.new(1, -104, 1, 0)
+                BtnPlus.Visible, BtnMinus.Visible = true, true
+
                 Group:SetAttribute('Detached', true)
-                Group:SetAttribute('ContentScale', FLOAT_SCALE)
-                Group.Parent = Float
+                Group:SetAttribute('ContentScale', Zoom)
+                Group.Parent = Scroll
+                Group.Position = UDim2.new()
+
+                -- góc kéo chỉnh dài / rộng
+                local Grip = Utility:Create('TextButton', {
+                    Name = 'FloatGrip', Parent = Float, ZIndex = 5,
+                    AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -2, 1, -2),
+                    Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1, Text = ''
+                })
+                for _, Cfg in ipairs({ { 12, 8 }, { 8, 12 } }) do
+                    Utility:Create('Frame', {
+                        Parent = Grip, ZIndex = 6, AnchorPoint = Vector2.new(0.5, 0.5),
+                        Position = UDim2.fromOffset(Cfg[1] + 1, Cfg[1] + 1),
+                        Size = UDim2.fromOffset(Cfg[2], 2), Rotation = -45,
+                        BackgroundColor3 = Theme.SecondaryTextColor, BorderSizePixel = 0
+                    })
+                end
+                Grip.InputBegan:Connect(function(Input)
+                    if Input.UserInputType ~= Enum.UserInputType.MouseButton1
+                    and Input.UserInputType ~= Enum.UserInputType.Touch then return end
+                    Resizing, RS0, RW0, RH0 = true, Input.Position, FW, FH
+                    Input.Changed:Connect(function()
+                        if Input.UserInputState == Enum.UserInputState.End then Resizing = false end
+                    end)
+                end)
                 task.defer(SyncGroup)
             end
 
-            local Down, StartIn, StartPos = false, nil, nil
+            -- đóng group khi nổi thì cửa sổ co lại cho gọn
+            Group:GetAttributeChangedSignal('Collapsed'):Connect(function()
+                if not Float then return end
+                Float.Size = (Group:GetAttribute('Collapsed') == true) and UDim2.fromOffset(FW, 56) or UDim2.fromOffset(FW, FH)
+            end)
+
+            local Down, Moved, StartIn, StartPos = false, false, nil, nil
             TB.InputBegan:Connect(function(Input)
                 if Input.UserInputType ~= Enum.UserInputType.MouseButton1
                 and Input.UserInputType ~= Enum.UserInputType.Touch then return end
-                Down, StartIn = true, Input.Position
+                Down, Moved, StartIn = true, false, Input.Position
                 StartPos = Float and Float.Position or nil
                 if Float then FloatZ = FloatZ + 1 Float.ZIndex = FloatZ end
 
                 Input.Changed:Connect(function()
                     if Input.UserInputState ~= Enum.UserInputState.End then return end
                     Down = false
-                    if Float and Container.Main.Visible then
+                    if Float and Moved and Container.Main.Visible then      -- chỉ dock khi thật sự đã kéo
                         local C = TB.AbsolutePosition + TB.AbsoluteSize / 2
                         local P, S = Container.Main.AbsolutePosition, Container.Main.AbsoluteSize
                         if C.X >= P.X and C.X <= P.X + S.X and C.Y >= P.Y and C.Y <= P.Y + S.Y then
@@ -10690,21 +10786,33 @@ end
             end)
 
             UserInputService.InputChanged:Connect(function(Input)
-                if not Down then return end
                 if Input.UserInputType ~= Enum.UserInputType.MouseMovement
                 and Input.UserInputType ~= Enum.UserInputType.Touch then return end
+                if Resizing and Float then
+                    local D = (Input.Position - RS0) / Zoom
+                    FW = math.clamp(RW0 + D.X, 240, 1100)
+                    FH = math.clamp(RH0 + D.Y, 120, 900)
+                    Float.Size = UDim2.fromOffset(FW, FH)
+                    return
+                end
+                if not Down then return end
                 local D = Input.Position - StartIn
                 if not Float then
                     if D.Magnitude < 10 then return end
                     Undock()
+                    Moved = true
                     StartPos, StartIn = Float.Position, Input.Position
                     return
                 end
                 if not StartPos then StartPos, StartIn = Float.Position, Input.Position return end
+                if D.Magnitude >= 4 then Moved = true end
                 Float.Position = UDim2.fromOffset(StartPos.X.Offset + D.X, StartPos.Y.Offset + D.Y)
             end)
             -- ===== HẾT KÉO GROUP =====
 
+
+
+     
 
 
             local GroupFunctions = {}
