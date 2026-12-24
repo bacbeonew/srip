@@ -159,12 +159,145 @@ local conn = RunService.RenderStepped:Connect(function(dt)
         t.o.BackgroundTransparency = 0.4 + math.sin(elapsed * t.speed + t.phase) * 0.35
     end
 
-    local p = math.clamp(elapsed / LOAD, 0, 1)
-    Fill.Size = UDim2.fromScale(p, 1)
-    Percent.Text = math.floor(p * 100) .. "%"
-end)
 
-while elapsed < LOAD do task.wait() end
+end)
+do  -- ===== EXTRA FX =====
+    local FX = "galaxy"   -- "sky" | "sunset" | "night" | "galaxy"
+    local TS, RS = game:GetService("TweenService"), game:GetService("RunService")
+    local rgb, rand = Color3.fromRGB, math.random
+
+    local function Px(parent, x, y, w, h, color)
+        local f = Instance.new("Frame")
+        f.Position, f.Size = UDim2.fromOffset(x, y), UDim2.fromOffset(w, h)
+        f.BackgroundColor3, f.BorderSizePixel, f.Parent = color, 0, parent
+        return f
+    end
+    local Layer = Px(Gui:FindFirstChildWhichIsA("Frame"), 0, 0, 0, 0, rgb(0, 0, 0))
+    Layer.Size, Layer.BackgroundTransparency, Layer.ZIndex = UDim2.fromScale(1, 1), 1, 9
+
+    local list = {}
+    local function Anim(fn) table.insert(list, fn) end
+    local function Group(w, h)
+        local g = Px(Layer, 0, 0, w, h, rgb(0, 0, 0))
+        g.BackgroundTransparency = 1
+        return g
+    end
+
+    local function Birds(count, color)
+        for i = 1, count do
+            local g = Group(24, 12)
+            local L, R = Px(g, 2, 4, 8, 4, color), Px(g, 14, 4, 8, 4, color)
+            Px(g, 10, 4, 4, 4, color)
+            local y, off = 0.12 + rand() * 0.3, i * 0.07 + rand() * 0.05
+            Anim(function(t)
+                g.Position = UDim2.fromScale((t * 0.07 + off) % 1.2 - 0.1, y + math.sin(t + i) * 0.012)
+                local wing = math.floor(math.sin(t * 9 + i) + 0.5) * 4
+                L.Position, R.Position = UDim2.fromOffset(2, 4 + wing), UDim2.fromOffset(14, 4 + wing)
+            end)
+        end
+    end
+
+    local function Balloon()
+        local g = Group(40, 56)
+        Px(g, 8, 0, 24, 8, rgb(240, 120, 120))
+        Px(g, 0, 8, 40, 16, rgb(240, 120, 120))
+        Px(g, 14, 0, 12, 32, rgb(255, 225, 150))
+        Px(g, 8, 24, 24, 8, rgb(240, 120, 120))
+        Px(g, 14, 32, 2, 12, rgb(110, 80, 70))
+        Px(g, 24, 32, 2, 12, rgb(110, 80, 70))
+        Px(g, 12, 44, 16, 10, rgb(150, 100, 70))
+        Anim(function(t)
+            g.Position = UDim2.fromScale(0.1 + t * 0.012, 0.48 - t * 0.008 + math.sin(t * 1.5) * 0.012)
+        end)
+    end
+
+    local function Dots(count, color, mode)
+        for i = 1, count do
+            local d = Px(Layer, 0, 0, 4, 4, color)
+            if mode == "petal" then d.Size = UDim2.fromOffset(6, 4) end
+            if mode == "shine" then d.Size = UDim2.fromOffset(rand(12, 40), 2) end
+            local x, y, s = rand(), rand(), 0.5 + rand()
+            Anim(function(t)
+                if mode == "petal" then
+                    d.Position = UDim2.fromScale(x + math.sin(t * s * 2) * 0.03, (y + t * 0.06 * s) % 1.1 - 0.05)
+                    d.Rotation = t * 90 * s
+                elseif mode == "shine" then
+                    d.Position = UDim2.fromScale(x, 0.72 + y * 0.26)
+                    d.BackgroundTransparency = 0.3 + math.abs(math.sin(t * s * 2 + i)) * 0.7
+                else
+                    d.Position = UDim2.fromScale(x + math.sin(t * s + i) * 0.03, 0.55 + y * 0.4 + math.cos(t * s) * 0.03)
+                    d.BackgroundTransparency = 0.1 + math.abs(math.sin(t * s * 1.5 + i)) * 0.8
+                end
+            end)
+        end
+    end
+
+    local function Meteors()
+        task.spawn(function()
+            while Layer.Parent do
+                local x, y = rand(5, 60) / 100, rand(5, 35) / 100
+                local m = Px(Layer, 0, 0, 100, 2, rgb(255, 250, 230))
+                m.Position, m.Rotation = UDim2.fromScale(x, y), 25
+                local grad = Instance.new("UIGradient")
+                grad.Transparency, grad.Parent = NumberSequence.new(1, 0), m
+                TS:Create(m, TweenInfo.new(1), {
+                    Position = UDim2.fromScale(x + 0.3, y + 0.22), BackgroundTransparency = 1 }):Play()
+                game:GetService("Debris"):AddItem(m, 1.1)
+                task.wait(rand(8, 20) / 10)
+            end
+        end)
+    end
+
+    local function Planet()
+        local g = Group(72, 48)
+        local p = Px(g, 12, 0, 48, 48, rgb(235, 165, 110))
+        local c = Instance.new("UICorner")
+        c.CornerRadius, c.Parent = UDim.new(1, 0), p
+        Px(g, 18, 14, 34, 5, rgb(205, 120, 100))
+        local ring = Px(g, -4, 23, 80, 4, rgb(245, 220, 180))
+        ring.Rotation = -18
+        Anim(function(t) g.Position = UDim2.fromScale(0.08, 0.16 + math.sin(t * 0.9) * 0.02) end)
+    end
+
+    local function Rocket()
+        local g = Group(48, 20)
+        local flame = Px(g, 0, 7, 12, 6, rgb(255, 170, 60))
+        Px(g, 12, 4, 26, 12, rgb(235, 240, 255))
+        Px(g, 38, 6, 6, 8, rgb(240, 90, 90))
+        Px(g, 12, 0, 8, 4, rgb(240, 90, 90))
+        Px(g, 12, 16, 8, 4, rgb(240, 90, 90))
+        Px(g, 26, 7, 6, 6, rgb(90, 180, 240))
+        g.Rotation = -10
+        Anim(function(t)
+            local k = (t * 0.14) % 1.3
+            g.Position = UDim2.fromScale(k - 0.15, 0.68 - k * 0.22 + math.sin(t * 3) * 0.006)
+            local len = rand(6, 14)
+            flame.Position, flame.Size = UDim2.fromOffset(12 - len, 7), UDim2.fromOffset(len, 6)
+        end)
+    end
+
+    if FX == "sky" then
+        Birds(5, rgb(60, 100, 135)) Balloon()
+    elseif FX == "sunset" then
+        Birds(7, rgb(95, 60, 90)) Dots(14, rgb(255, 170, 185), "petal") Dots(22, rgb(255, 240, 200), "shine")
+    elseif FX == "night" then
+        Dots(24, rgb(215, 255, 150), "fly") Meteors()
+    else
+        Planet() Rocket()
+    end
+
+    local t0, conn = os.clock(), nil
+    conn = RS.RenderStepped:Connect(function()
+        if not Layer.Parent then conn:Disconnect() return end
+        local t = os.clock() - t0
+        for _, fn in ipairs(list) do fn(t) end
+    end)
+end
+local function SetProgress(v)
+    local L = getgenv().BBH_Load
+    Fill.Size = UDim2.fromScale(v / 100, 1)
+    Percent.Text = math.floor(v) .. "%  " .. (L and L.text or "")
+end
 task.wait(0.5)
 
 local Fade = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = rgb(2, 3, 14),
