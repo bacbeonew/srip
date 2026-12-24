@@ -766,7 +766,30 @@ end
 -- FINISH TRANSITION
 --==================================================
 
-task.wait(1)
+do  -- thanh chạy theo tiến độ thật của hub
+    local G = getgenv()
+    local shown, t0, last = 0, os.clock(), -1
+    while true do
+        local L = G.BBH_Load
+        local done = (not L) or L.done
+        local minT = (L and L.min) or 0
+        local ready = done and (os.clock() - t0 >= minT)
+
+        local target = L and L.p or 100
+        shown = shown + (target - shown) * 0.15      -- chạy mượt
+        if ready then shown = 100 end
+
+        if math.abs(shown - last) > 0.1 then
+            last = shown
+            SetProgress(shown)
+            if L and Status then Status.Text = L.text end   -- hiện chữ thật của hub (galaxy không có Status, tự bỏ qua)
+        end
+
+        if ready or os.clock() - t0 > 60 then break end  -- 60s là chốt an toàn
+        task.wait()
+    end
+    task.wait(0.3)
+end
 
 local Fade = Instance.new("Frame")
 Fade.Name = "Fade"
