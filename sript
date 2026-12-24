@@ -9346,7 +9346,7 @@ UISection:CreateButton('un load', function()
 end)
 
 -- ===== AUTO EXECUTE =====
-local SCRIPT_URL = 'cho sau'   -- link raw của script chính (vd: https://raw.githubusercontent.com/.../main.lua)
+local SCRIPT_URL = 'https://raw.githubusercontent.com/bacbeonew/srip/refs/heads/main/sript'   -- link raw của script chính (vd: https://raw.githubusercontent.com/.../main.lua)
 local AUTOEXEC_FILE = 'BB/autoexecute.txt'
 
 local function ReadAutoExec()
