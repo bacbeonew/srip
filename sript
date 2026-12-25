@@ -88,6 +88,7 @@ local function Cleanup()
     InfOn = false
     if env.BBHSpyShutdown then pcall(env.BBHSpyShutdown); env.BBHSpyShutdown = nil end
     if env.BBHPianoShutdown then pcall(env.BBHPianoShutdown); env.BBHPianoShutdown = nil end
+    if env.BBHDevTool then pcall(env.BBHDevTool.Destroy); env.BBHDevTool = nil end
     for _, Conn in ipairs(Connections) do
         pcall(function() Conn:Disconnect() end)
     end
@@ -118,7 +119,7 @@ do  -- ===== LOADING SCREEN =====
 
     local H = os.date("*t").hour
     local Pick = Force or (H >= 5 and H < 16 and "sky") or (H >= 16 and H < 19 and "sunset")
-        or (H >= 19 and H < 23 and "night") or "galaxy"
+        or (H >= 19 and H < 22 and "night") or "galaxy"
 
     -- min = số giây hiện ani tối thiểu, để 0 nếu muốn xong là tắt
     env.BBH_Load = { p = 0, text = "Starting...", done = false, t = os.clock(), min = 3 }
@@ -567,7 +568,6 @@ local function LoadGames()
         table.sort(List, function(A, B) return A.N > B.N end)
         GameWG:SetStatus('')
         GameWG:SetItems(List)
-        Library:CreateNotification('Games', 'Đã tải ' .. #List .. ' game (' .. Src .. ').', 3)
     end)
 end
 ServerSection:CreateButton('Tải lại danh sách game', LoadGames)
@@ -4819,13 +4819,22 @@ function B.RefreshTool()
 end
 
 PBtn(ToolPage, 'Undo', function() B.DoUndo() end)
-local FlyBtn
-FlyBtn = PBtn(ToolPage, 'Fly: Off', function()
-    FlyOn = not FlyOn
-    if not FlyOn then StopFly() end
-    FlyBtn.Text = FlyOn and 'Fly: On' or 'Fly: Off'
-    FlyBtn.BackgroundColor3 = FlyOn and Color3.fromRGB(40, 130, 70) or C_BTN
-end)
+B.KeyFly = Enum.KeyCode.F
+function B.ToggleFly()
+    if env.BBHFlyToggle then env.BBHFlyToggle:Set(not FlyOn) end
+end
+do
+    local r = PRow(ToolPage)
+    local FlyBtn = PBtn(r, 'Fly: Off', function() B.ToggleFly() end)
+    FlyBtn.Size = UDim2.new(1, -34, 1, 0)
+    KeyBox(r, function() return B.KeyFly end, function(k) B.KeyFly = k end)
+
+    env.BBHPaintFly = function()
+        FlyBtn.Text = FlyOn and 'Fly: On' or 'Fly: Off'
+        FlyBtn.BackgroundColor3 = FlyOn and Color3.fromRGB(40, 130, 70) or C_BTN
+    end
+    env.BBHPaintFly()
+end
 PBtn(ToolPage, 'Copy (Ctrl+C)', function() B.Copy() end)
 PBtn(ToolPage, 'Paste (Ctrl+V)', function() B.Paste() end)
 
@@ -5347,7 +5356,10 @@ Track(UserInputService.InputBegan:Connect(function(Input, Proc)
                 B.CycleMode()
             elseif B.KeyAxis and Input.KeyCode == B.KeyAxis then
                 B.SetGlobal(not B.Global)
+            elseif B.KeyFly and Input.KeyCode == B.KeyFly then   -- thêm
+                B.ToggleFly()                                    -- thêm
             end
+            
         end
         
         local ctrl = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
@@ -6501,9 +6513,9 @@ local function BuildSpyTab(Tab)
     Spy.Advanced = false
 
     Library:SetConfigScope(false)
-    Tab:EnableWide()
-    local Sec = Tab:CreateSection('SimpleSpy')
-    local Panel = Sec:CreateSpyPanel('SimpleSpy', 230, 640)
+    local SpyGroup = Tab:CreateGroup('SimpleSpy', 'Full', false, nil, nil, nil, 630)
+    local Sec = SpyGroup:CreateSection('SimpleSpy')
+    local Panel = Sec:CreateSpyPanel('SimpleSpy', 230, 630)
     Library:SetConfigScope(true)
 
     local function Notify(m) pcall(function() Library:CreateNotification('Remote Spy', m, 2) end) end
@@ -6726,8 +6738,49 @@ local function BuildSpyTab(Tab)
             pcall(AddLog, It[1], It[2], It[3], It[4], It[5])
         end
     end))
+  
+
+
+
+    -- ---------- DEV TOOL (Dex) ----------
+    local DEVTOOL_URL = 'https://raw.githubusercontent.com/bacbeonew/srip/refs/heads/main/devtool'
+    local DT = { Loading = false, Want = false }
+    local function DevTool(on)
+        DT.Want = on
+        local h = env.BBHDevTool
+        if h then
+            if on then h.Show() else h.Hide() end
+            return
+        end
+        if not on or DT.Loading then return end
+        DT.Loading = true
+        pcall(function() Library:CreateNotification('Dev Tool', 'Đang tải Dev Tool (lần đầu mất vài giây)...', 4) end)
+        task.spawn(function()
+            local ok, err = pcall(function() loadstring(game:HttpGet(DEVTOOL_URL))() end)
+            DT.Loading = false
+            if not ok then
+                warn('[DevTool] ' .. tostring(err))
+                pcall(function() Library:CreateBadNotification('Dev Tool lỗi', tostring(err), 8) end)
+                return
+            end
+            if not DT.Want and env.BBHDevTool then env.BBHDevTool.Hide() end   -- đã tắt trong lúc đang tải
+        end)
+    end
+
+    Library:SetConfigScope(false)
+    local DGroup = Tab:CreateGroup('Dev Tool', 'Full', false, nil, nil, nil, 630)
+    local DSec = DGroup:CreateSection('Dev Tool')
+    DSec:CreateToggle('Dev Tool (Explorer + Properties)', false, BLUE, 0.25, DevTool,
+        { Tooltip = 'open explorer ', '"The first run will take a few seconds."' })
+    Library:SetConfigScope(true)
+    pcall(function() Library:IgnoreConfig('Dev Tool (Explorer + Properties)') end)
+
+
+
     env.BBHSpyShutdown = function() Spy.Alive = false; Spy.On = false end
 end
+
+
 
 local function BuildLocalTab(Tab)
     -- ---------- GROUP 1: MOVEMENT VALUES (trái) ----------
@@ -6790,6 +6843,47 @@ local function BuildLocalTab(Tab)
         end
     end)
 
+    -- ---------- UTILITY ----------
+    local UtilGroup = Tab:CreateGroup('Utility', 'Left', false)
+    local UtilSec = UtilGroup:CreateSection('Utility')
+
+    UtilSec:CreateToggle('Anti AFK', false, BLUE, 0.25, function(v)
+        SetAntiAfk(v)
+    end, { Tooltip = 'Không bị kick vì đứng yên quá lâu (20 phút)' })
+
+    UtilSec:CreateToggle('Instant Interact', false, BLUE, 0.25, function(v)
+        SetInstant(v)
+    end, { Tooltip = 'Tương tác tức thì: bỏ thời gian giữ phím ở mọi ProximityPrompt' })
+
+    UtilSec:CreateToggle('Remove acceleration', false, BLUE, 0.25, function(v)
+        RemoveAccelEnabled = v
+    end, { Tooltip = 'Chạy đạt tốc độ tối đa ngay, thả phím là dừng ngay (không trượt)' })
+
+    Track(RunService.Stepped:Connect(function(_, dt)
+        if not RemoveAccelEnabled or FlyOn or SwimOn then return end
+        local h, root = GetHum(), GetRoot()
+        if not (h and root) or h.Health <= 0 or h.Sit or h.PlatformStand then return end
+        local st = h:GetState()
+        if st == Enum.HumanoidStateType.Climbing or st == Enum.HumanoidStateType.Swimming then return end
+        local vel = root.AssemblyLinearVelocity
+        local cur = Vector3.new(vel.X, 0, vel.Z)
+        local target = h.MoveDirection * h.WalkSpeed
+        local grounded = h.FloorMaterial ~= Enum.Material.Air
+        local rate
+        if target.Magnitude == 0 then rate = grounded and 22 or 14      -- thả phím: dừng
+        else rate = grounded and 35 or 25 end                           -- bấm phím: đạt tốc độ tối đa
+        local nv = cur:Lerp(target, math.clamp(dt * rate, 0, 1))
+        if target.Magnitude == 0 and nv.Magnitude < 0.3 then nv = Vector3.zero end
+        root.AssemblyLinearVelocity = Vector3.new(nv.X, vel.Y, nv.Z)     -- giữ nguyên vận tốc dọc (nhảy / rơi)
+    end))
+
+    UtilSec:CreateButton('Kick me', function()
+        Library:CreatePrompt('TwoButton', 'Kick me', 'Leave the game now? You will be kicked.', {
+            'No', function() end,
+            'Yes', function() Player:Kick(KICK_REASON) end
+        })
+    end)
+
     -- ---------- GROUP 2: ABILITIES (phải) ----------
     local AbGroup = Tab:CreateGroup('Abilities', 'Right', false)
 
@@ -6799,10 +6893,16 @@ local function BuildLocalTab(Tab)
         if v then SnapshotCollide() else RestoreCollide() end
     end, { Tooltip = 'Đi xuyên tường; tắt thì trả CanCollide về như ban đầu', Keybind = 'N' })
 
-    MoveSec:CreateToggle('Fly', false, BLUE, 0.25, function(v)
+    -- MoveSec:CreateToggle('Fly', false, BLUE, 0.25, function(v)
+    --     FlyOn = v
+    --     if not v then StopFly() end
+    -- end, { Tooltip = 'W/A/S/D bay theo camera, Space bay lên', Keybind = 'F' })
+    env.BBHFlyToggle = MoveSec:CreateToggle('Fly', false, BLUE, 0.25, function(v)
         FlyOn = v
         if not v then StopFly() end
+        if env.BBHPaintFly then env.BBHPaintFly() end
     end, { Tooltip = 'W/A/S/D bay theo camera, Space bay lên', Keybind = 'F' })
+
 
     MoveSec:CreateSlider('Fly speed', 1, 25, FlySpeed, BLUE, function(v) FlySpeed = v end)
 
@@ -6961,24 +7061,7 @@ local function BuildVisualTab(Tab)
 
 
 
-    -- ---------- GROUP: UTILITY (phải) ----------
-    local UtilGroup = Tab:CreateGroup('Utility', 'Right', false)
-    local UtilSec = UtilGroup:CreateSection('Utility')
-
-    UtilSec:CreateToggle('Anti AFK', false, BLUE, 0.25, function(v)
-        SetAntiAfk(v)
-    end, { Tooltip = 'Không bị kick vì đứng yên quá lâu (20 phút)' })
-
-    UtilSec:CreateToggle('Instant Interact', false, BLUE, 0.25, function(v)
-        SetInstant(v)
-    end, { Tooltip = 'Tương tác tức thì: bỏ thời gian giữ phím ở mọi ProximityPrompt' })
-
-    UtilSec:CreateButton('Kick me', function()
-        Library:CreatePrompt('TwoButton', 'Kick me', 'Leave the game now? You will be kicked.', {
-            'No', function() end,
-            'Yes', function() Player:Kick(KICK_REASON) end
-        })
-    end)
+   
 
 
 
@@ -9332,7 +9415,8 @@ local UIControlGroup = LibraryFunctions:CreateGroup('UI Control', 'Left', false,
 local UISection = UIControlGroup:CreateSection('UI Settings')
 
 
-UISection:CreateKeybind("Minimize / Restore UI", "RightShift", function()
+local UI_TOGGLE_KEY = "RightShift"      -- đổi phím ẩn/hiện UI ở đây
+UISection:CreateKeybind("Minimize / Restore UI", UI_TOGGLE_KEY, function()
     Library:ToggleUI()
 end, {
     Tooltip = "hide / show UI",
@@ -9394,14 +9478,7 @@ UISection:CreateToggle("Show Search Bar", true, Color3.fromRGB(0, 125, 255), 0.2
     Library:ShowSearchBar(Value)
 end)
 
-UISection:CreateDropdown(
-    'UI Scale',
-    { '30%', '40%', '50%', '60%', '70%', '80%', '90%', '100%' },
-    '100%', 0.25,
-    function(Value)
-        Library:SetScale(tonumber(Value:match('%d+')))
-    end
-)
+
 
 local ResponseSection = UIControlGroup:CreateSection('Response')
 
@@ -9849,6 +9926,7 @@ Library:OnThemesChanged(ResetMyThemesDropdown)
 local ColorSection = ThemesGroup:CreateSection('Custom Colors')
 
 
+local CheckContrast
 
 local ColorPickers = {}
 local SyncingColors = false     -- đang đồng bộ thì không ghi ngược lại vào theme
@@ -9857,8 +9935,56 @@ for Index, CurrentColor in next, Library:ReturnTheme() do
     ColorPickers[Index] = ColorSection:CreateColorpicker(Index, CurrentColor, 0.25, function(Color)
         if SyncingColors then return end
         Library:ChangeColor(Index, Color)
+        if CheckContrast then CheckContrast() end
     end, {true})
 end
+
+
+local function Lum(c)
+    local function f(x) return x <= 0.03928 and x / 12.92 or ((x + 0.055) / 1.055) ^ 2.4 end
+    return 0.2126 * f(c.R) + 0.7152 * f(c.G) + 0.0722 * f(c.B)
+end
+local function Ratio(a, b)
+    local la, lb = Lum(a), Lum(b)
+    if la < lb then la, lb = lb, la end
+    return (la + 0.05) / (lb + 0.05)
+end
+local MIN_RATIO = 2.5     -- thấp hơn số này thì báo đỏ
+local CONTRAST_PAIRS = {
+    {'PrimaryTextColor', 'BackgroundColor'},   {'PrimaryTextColor', 'PrimaryElementColor'},   {'PrimaryTextColor', 'SecondaryElementColor'},
+    {'SecondaryTextColor', 'BackgroundColor'}, {'SecondaryTextColor', 'PrimaryElementColor'}, {'SecondaryTextColor', 'SecondaryElementColor'},
+}
+CheckContrast = function()
+    local T, W = Library:ReturnTheme(), {}
+    for _, p in ipairs(CONTRAST_PAIRS) do
+        local a, b = T[p[1]], T[p[2]]
+        if a and b and Ratio(a, b) < MIN_RATIO then
+            W[p[1]] = W[p[1]] or ('Khó nhìn\nvs ' .. (p[2]:gsub('Color$', '')))
+            W[p[2]] = W[p[2]] or ('Khó nhìn\nvs ' .. (p[1]:gsub('Color$', '')))
+        end
+    end
+    for Index, P in next, ColorPickers do
+        if P.SetWarning then pcall(P.SetWarning, P, W[Index]) end
+    end
+end
+CheckContrast()
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 -- cập nhật 12 ô màu cho khớp theme hiện tại
 SyncColorPickers = function()
@@ -9871,7 +9997,7 @@ SyncColorPickers = function()
     if GroupPicker then pcall(GroupPicker.Set, GroupPicker, Library:GetGroupColor()) end
     if InputPicker then pcall(InputPicker.Set, InputPicker, Library:GetInputColor()) end
     SyncingExtra = false
-    
+    CheckContrast()
     SyncingColors = false
 
 end
@@ -10247,7 +10373,11 @@ task.spawn(function()
 
     if env.MyHubRunId ~= RunId then return end
     local g = CoreGui:FindFirstChild(UIName)
-    if g then g.Enabled = true end
+    if g then
+        local ok = pcall(function() Library:PlayOpenAnim() end)
+        if not ok then g.Enabled = true end     -- lib cũ chưa có hàm thì bật thẳng như trước
+    end
     Library:CreateNotification('BBH loaded', string.format('Loaded in %.2f seconds', LoadTime), 5)
+    Library:CreateNotification('BBH', 'Nhấn ' .. UI_TOGGLE_KEY .. ' để ẩn / hiện UI', 5)
 end)
 end)()
