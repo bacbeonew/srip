@@ -4633,6 +4633,7 @@ end
 local Dragging = false
 local DragStart
 local StartPosition
+local StartAbs
 
 DragButton.InputBegan:Connect(function(Input)
     if Input.UserInputType == Enum.UserInputType.MouseButton1
@@ -4641,6 +4642,7 @@ DragButton.InputBegan:Connect(function(Input)
         Dragging = true
         DragStart = Input.Position
         StartPosition = Main.Position
+        StartAbs = Main.AbsolutePosition
 
         Input.Changed:Connect(function()
             if Input.UserInputState == Enum.UserInputState.End then
@@ -4656,6 +4658,7 @@ UserInputService.InputChanged:Connect(function(Input)
         or Input.UserInputType == Enum.UserInputType.Touch then
 
             local Delta = Input.Position - DragStart
+            Delta = Library:ClampDelta(StartAbs, Vector2.new(Delta.X, Delta.Y), Main.AbsoluteSize)
 
             Main.Position = UDim2.new(
                 StartPosition.X.Scale,
@@ -4717,8 +4720,8 @@ local function DropRect()
     local P, S = R.AbsolutePosition, R.AbsoluteSize
     local Right = math.max(P.X + S.X, Z.AbsolutePosition.X + Z.AbsoluteSize.X)      -- phủ hết bề ngang
     local Left = math.min(P.X, Z.AbsolutePosition.X)
-    local In = 6                                                                      -- chiều cao nhỏ lại một chút
-    return Vector2.new(Left, P.Y + In), Vector2.new(Right - Left, S.Y - In * 2)
+    local PX, PY = Library.DropPadX or 6, Library.DropPadY or 12      -- chỉnh 2 số này nếu muốn
+    return Vector2.new(Left - PX, P.Y + PY), Vector2.new(Right - Left + PX * 2, S.Y - PY * 2)
 end
 function Library:InDropZone()
     if not Container.Main.Visible then return false end
@@ -4737,7 +4740,7 @@ function Library:SetDropHint(On)
     if not DropRect() then return end
     DropHint = Utility:Create('Frame', {
         Name = 'BBHDropHint', Parent = Container, BackgroundTransparency = 1, BorderSizePixel = 0,
-        ZIndex = 100000, Active = false
+        ZIndex = 50, Active = false
     }, {
         Utility:Create('UIStroke', { Name = 'HintStroke', Thickness = 2, ApplyStrokeMode = 'Border', Color = Color3.fromHSV(math.random(), 0.85, 1) })
     })
@@ -4764,7 +4767,50 @@ end
 
 
 
+-- ===== GIỚI HẠN TRONG MÀN HÌNH + CỬA SỔ NỔI ĐẨY NHAU =====
+function Library:ClampDelta(StartAbs, Delta, Size)      -- trả về Delta đã bị chặn bởi 4 cạnh màn hình
+    local Off, CS = ScreenProbe.AbsolutePosition, Container.AbsoluteSize
+    local P = StartAbs + Delta
+    local MaxX = math.max(Off.X, Off.X + CS.X - Size.X)
+    local MaxY = math.max(Off.Y, Off.Y + CS.Y - Size.Y)
+    return Vector2.new(math.clamp(P.X, Off.X, MaxX), math.clamp(P.Y, Off.Y, MaxY)) - StartAbs
+end
 
+function Library:PushFloats(Mover)                      -- đẩy các cửa sổ nổi khác ra; trả true nếu vẫn bị kẹt đè nhau
+    local CS = Container.AbsoluteSize
+    local function R(f) return f.Position.X.Offset, f.Position.Y.Offset, f.AbsoluteSize.X, f.AbsoluteSize.Y end
+    local Stuck = false
+    for _ = 1, 3 do
+        local Moved = false
+        for Other in pairs(OpenFloats) do
+            if Other ~= Mover and Other.Parent then
+                local mx, my, mw, mh = R(Mover)
+                local ox, oy, ow, oh = R(Other)
+                local r, l, d, u = (mx + mw) - ox, (ox + ow) - mx, (my + mh) - oy, (oy + oh) - my
+                if r > 0 and l > 0 and d > 0 and u > 0 then
+                    local px = (r < l) and r or -l
+                    local py = (d < u) and d or -u
+                    local nx, ny = ox, oy
+                    if math.abs(px) <= math.abs(py) then nx = ox + px else ny = oy + py end
+                    nx = math.clamp(nx, 0, math.max(0, CS.X - ow))
+                    ny = math.clamp(ny, 0, math.max(0, CS.Y - oh))
+                    Other.Position = UDim2.fromOffset(nx, ny)
+                    Moved = true
+                end
+            end
+        end
+        if not Moved then break end
+    end
+    for Other in pairs(OpenFloats) do                    -- còn đè nhau sau khi đã đẩy hết cỡ?
+        if Other ~= Mover and Other.Parent then
+            local mx, my, mw, mh = R(Mover)
+            local ox, oy, ow, oh = R(Other)
+            if mx < ox + ow and ox < mx + mw and my < oy + oh and oy < my + mh then Stuck = true end
+        end
+    end
+    return Stuck
+end
+-- ===== HẾT GIỚI HẠN / ĐẨY NHAU =====
 
 
 
@@ -4999,6 +5045,7 @@ local function BuildKbPanel()
         ZIndex = 500
     }, {
         Utility:Create('UICorner', { CornerRadius = UDim.new(0, 6), Name = 'KbPanelCorner' }),
+        Utility:Create('UIScale', { Name = 'KbScale', Scale = 1 }),
         Utility:Create('UIStroke', {
             Name = 'KbPanelStroke',
             ApplyStrokeMode = 'Border',
@@ -5086,13 +5133,35 @@ local function BuildKbPanel()
 
     -- thu nhỏ / mở rộng
     local MinBtn = Header.KbMin
+    local KbBusy = false
     MinBtn.MouseButton1Click:Connect(function()
+        if KbBusy then return end
+        KbBusy = true
         KbMinimized = not KbMinimized
-        KbBody.Visible = not KbMinimized
         MinBtn.Text = KbMinimized and '+' or '–'
+        KbBody.ClipsDescendants = true
+        if KbMinimized then
+            local H = KbBody.AbsoluteSize.Y / math.max(KbPanel.KbScale.Scale, 0.1)
+            KbBody.AutomaticSize = Enum.AutomaticSize.None
+            KbBody.Size = UDim2.new(1, 0, 0, H)
+            Utility:Tween(KbBody, {Size = UDim2.new(1, 0, 0, 0)}, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            task.wait(0.2)
+            KbBody.Visible = false
+        else
+            local H = KbBody.KbBodyLayout.AbsoluteContentSize.Y + 12
+            KbBody.Visible = true
+            KbBody.Size = UDim2.new(1, 0, 0, 0)
+            Utility:Tween(KbBody, {Size = UDim2.new(1, 0, 0, H)}, 0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            task.wait(0.25)
+            KbBody.AutomaticSize = Enum.AutomaticSize.Y
+            KbBody.Size = UDim2.new(1, 0, 0, 0)
+        end
+        KbBody.ClipsDescendants = false
+        KbBusy = false
     end)
 
     -- kéo thả bằng thanh tiêu đề
+    local StartAbsKb
     local Dragging, DragStart, StartPos = false, nil, nil
     Header.InputBegan:Connect(function(Input)
         if Input.UserInputType == Enum.UserInputType.MouseButton1
@@ -5100,6 +5169,7 @@ local function BuildKbPanel()
             Dragging = true
             DragStart = Input.Position
             StartPos = KbPanel.Position
+            StartAbsKb = KbPanel.AbsolutePosition
             Input.Changed:Connect(function()
                 if Input.UserInputState == Enum.UserInputState.End then
                     Dragging = false
@@ -5111,6 +5181,7 @@ local function BuildKbPanel()
         if Dragging and (Input.UserInputType == Enum.UserInputType.MouseMovement
         or Input.UserInputType == Enum.UserInputType.Touch) then
             local Delta = Input.Position - DragStart
+            Delta = Library:ClampDelta(StartAbsKb, Vector2.new(Delta.X, Delta.Y), KbPanel.AbsoluteSize)
             KbPanel.Position = UDim2.new(
                 StartPos.X.Scale, StartPos.X.Offset + Delta.X,
                 StartPos.Y.Scale, StartPos.Y.Offset + Delta.Y
@@ -5145,8 +5216,17 @@ end
 function Library:ShowKeybindPanel(State)
     BuildKbPanel()
     KbVisible = State and true or false
-    KbPanel.Visible = KbVisible
-    if KbVisible then RefreshKbPanel() end
+    local S = KbPanel:FindFirstChild('KbScale')
+    if KbVisible then
+        RefreshKbPanel()
+        KbPanel.Visible = true
+        if S then S.Scale = 0.85 Utility:Tween(S, {Scale = 1}, 0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out) end
+    elseif S then
+        Utility:Tween(S, {Scale = 0.85}, 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        task.delay(0.15, function() if not KbVisible and KbPanel then KbPanel.Visible = false end end)
+    else
+        KbPanel.Visible = false
+    end
 end
 
 function Library:ToggleKeybindPanel()
@@ -11162,6 +11242,7 @@ end
             local function Dock()
                 if not Float then return end
                 FloatSolid(Float, false)
+                FloatFit(Float, false)
                 OpenFloats[Float] = nil
 
                 Group:SetAttribute('Detached', false)
@@ -11268,7 +11349,7 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = true
                 TB.Parent = Float
                 TB.Position = UDim2.fromOffset(GROUP_PAD, GROUP_PAD)
                 TB.Size = UDim2.new(1, -GROUP_PAD * 2, 0, 34)
-                TUDim2.new(1, -44, 1, 0)
+                TitleText.Size = UDim2.new(1, -44, 1, 0)
                 BtnPlus.Visible, BtnMinus.Visible = false, false
 
                 Group:SetAttribute('Detached', true)
@@ -11307,6 +11388,7 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
                 task.defer(SyncGroup)
                 FloatApply(Float, FloatZ)
                 FloatSolid(Float, true)
+                FloatFit(Float, true)
             end
 
             -- đóng group khi nổi thì cửa sổ co lại cho gọn
@@ -11364,6 +11446,7 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
                     FH = math.clamp(RH0 + D.Y / math.max(RZ0, 0.1), 120, 900)            -- kéo dọc = chiều cao
                     Float.Size = UDim2.fromOffset(FW, FH)
                     ApplyZoom()
+                    Library:PushFloats(Float)
                     return
                 end
                 if not Down then return end
@@ -11377,7 +11460,11 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
                 end
                 if not StartPos then StartPos, StartIn = Float.Position, Input.Position return end
                 if D.Magnitude >= 4 then Moved = true end
-                Float.Position = UDim2.fromOffset(StartPos.X.Offset + D.X, StartPos.Y.Offset + D.Y)
+                local SA = Vector2.new(StartPos.X.Offset, StartPos.Y.Offset) + ScreenProbe.AbsolutePosition
+                local Adj = Library:ClampDelta(SA, Vector2.new(D.X, D.Y), Float.AbsoluteSize)
+                local Prev = Float.Position
+                Float.Position = UDim2.fromOffset(StartPos.X.Offset + Adj.X, StartPos.Y.Offset + Adj.Y)
+                if Library:PushFloats(Float) then Float.Position = Prev end      -- kẹt giữa cửa sổ khác và mép màn hình thì đứng lại
                 Library:SetDropHint(Moved and Library:InDropZone())
             end)
             -- ===== HẾT KÉO GROUP =====
