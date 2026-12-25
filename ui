@@ -1099,6 +1099,7 @@ local FadeBlacklist = {
 local GroupBgT = nil          -- nil = theo thanh Transparency chung
 local GroupBgColor = nil      -- nil = theo theme
 local GroupFrames = {}
+local OpenFloats = {}
 
 function Library:SetGroupTransparency(Value)
     GroupBgT = Value ~= nil and math.clamp(tonumber(Value) or 0, 0, 0.95) or nil
@@ -1116,7 +1117,8 @@ function Library:SetGroupColor(Color)
     end
 end
 
-Library.FloatTransparency = 0.1       -- độ trong của cửa sổ nổi (nền gần đặc)
+Library.FloatTransparency = 0         -- cửa sổ nổi đặc hoàn toàn
+Library.DockOffset = Vector2.new(0, 0) -- chỉnh nếu vùng thả lệch (xem ghi chú cuối)
 
 function Library:ResetGroupColor()
     GroupBgColor = nil      -- vòng lặp theme sẽ tự trả màu về theo theme
@@ -1229,6 +1231,8 @@ end
 local function FadeItem(Item, T)
     if not Item:IsA('GuiObject') then return end
     if Item:GetAttribute('IsFloat') then Item.BackgroundTransparency = Library.FloatTransparency return end
+    if Item:GetAttribute('OrigT') ~= nil then Item:SetAttribute('OrigT', ResolveT(Item, T)) return end
+    if Item.Name == 'BBHPV' or Item:FindFirstAncestor('BBHPV') then return end 
     -- khung nền của group: dùng độ trong riêng nếu có
     if Item:GetAttribute('IsGroup') and GroupBgT ~= nil then
         Item.BackgroundTransparency = Item:GetAttribute('Detached') and 1 or GroupBgT
@@ -3247,7 +3251,7 @@ end
 -- ===== HẾT NOTIFICATION =====
 -- ===== UI ẢO XEM TRƯỚC MÀU (chỉ hiện khi chuột / ngón tay đang ở trong bảng màu) =====
 do
-    local Old = CoreGui:FindFirstChild('BBH | ColorPreview')
+  --  local Old = CoreGui:FindFirstChild('BBH | ColorPreview')
     if Old then Old:Destroy() end
 end
 local PV = { Binds = {}, Marks = {}, Rims = {}, Live = {}, Key = nil, Color = nil, Gui = nil, Conn = nil }
@@ -3258,6 +3262,7 @@ local function PVNew(Class, Parent, Props)
     local o = Instance.new(Class)
     for k, v in next, Props do o[k] = v end
     o.Parent = Parent
+    if o:IsA('GuiObject') then o.ZIndex = o.ZIndex + 500 end
     return o
 end
 local function PVMark(key, o) PV.Marks[key] = PV.Marks[key] or {} table.insert(PV.Marks[key], o) end
@@ -3372,9 +3377,8 @@ function Library:ShowColorPreview(Key, Holder, Swatch, Color)
     end
 
     local Hub = CoreGui:FindFirstChild(UIName)
-    local Inset = true
-    if Hub and Hub:IsA('ScreenGui') then Inset = Hub.IgnoreGuiInset end      -- cùng hệ toạ độ với hub
-    local Gui = PVNew('ScreenGui', CoreGui, {Name = 'BBH | ColorPreview', ResetOnSpawn = false, DisplayOrder = 999999, IgnoreGuiInset = Inset})
+    if not Hub then PV.Key = nil return end
+    local Gui = PVNew('Frame', Hub, {Name = 'BBHPV', BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1, 0, 1, 0)})
     PV.Gui = Gui
 
     local Root = PVNew('Frame', Gui, {
@@ -3418,6 +3422,8 @@ function Library:ShowColorPreview(Key, Holder, Swatch, Color)
     local function MkLine() return PVNew('Frame', Gui, {AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, BackgroundColor3 = PV_YEL, ZIndex = 30, Visible = false}) end
     local LineA, LineB = MkLine(), MkLine()
     local function SetLine(L, A, B)
+        local OP = Gui.AbsolutePosition
+        A, B = A - OP, B - OP
         L.Visible = true
         L.Size = UDim2.fromOffset((B - A).Magnitude, 2)
         L.Position = UDim2.fromOffset((A.X + B.X) / 2, (A.Y + B.Y) / 2)
@@ -3437,16 +3443,18 @@ function Library:ShowColorPreview(Key, Holder, Swatch, Color)
 
     PV.Conn = game:GetService('RunService').RenderStepped:Connect(function()
         if not (Holder.Parent and Swatch.Parent and Gui.Parent) then return end
-        local VP = Gui.AbsoluteSize
+        local OP, VP = Gui.AbsolutePosition, Gui.AbsoluteSize
         local HP = Holder.AbsolutePosition
         local From = Center(Swatch)                          -- line xuất phát từ ô vuông cạnh ô RGB
-        local Main = Hub and Hub:FindFirstChild('Main')
+        local Main = Hub:FindFirstChild('Main')
         local X = (Main and Main.AbsolutePosition.X or HP.X) - PV_W - 14
-        if X < 8 then
-            X = Main and (Main.AbsolutePosition.X + Main.AbsoluteSize.X + 14) or 8
-            if X + PV_W > VP.X then X = 8 end
+        if X < OP.X + 8 then
+            X = Main and (Main.AbsolutePosition.X + Main.AbsoluteSize.X + 14) or (OP.X + 8)
+            if X + PV_W > OP.X + VP.X then X = OP.X + 8 end
         end
-        Root.Position = UDim2.fromOffset(X, math.clamp(From.Y - PH / 2, 60, math.max(60, VP.Y - PH - 8)))
+        local Top = OP.Y + 60
+        local Y = math.clamp(From.Y - PH / 2, Top, math.max(Top, OP.Y + VP.Y - PH - 8))
+        Root.Position = UDim2.fromOffset(X - OP.X, Y - OP.Y)
         local A = Nearest(Marks, From)
         if A then
             local To = (X < From.X) and Vector2.new(A.AbsolutePosition.X + A.AbsoluteSize.X, A.AbsolutePosition.Y + A.AbsoluteSize.Y / 2) or Center(A)
@@ -8995,10 +9003,19 @@ if Library:ReturnTheme()[Name] ~= nil then
             Library:HideColorPreview(Name)
         end
     end
+
+
     for _, o in ipairs({ColorpickerDropdown, RGBPicker, DarknessPicker}) do
         o.MouseEnter:Connect(function() Hot[o] = true Refresh() end)
+        o.MouseMoved:Connect(function() if not Hot[o] then Hot[o] = true Refresh() end end)
         o.MouseLeave:Connect(function() Hot[o] = nil task.defer(Refresh) end)
     end
+    ColorpickerDropdown:GetPropertyChangedSignal('AbsolutePosition'):Connect(function()   -- cuộn / kéo UI làm bảng màu trôi đi
+        if Dragging then return end
+        for k in pairs(Hot) do Hot[k] = nil end
+        Library:HideColorPreview(Name)
+    end)
+
     for _, o in ipairs({RGBPicker, DarknessPicker}) do
         o.InputBegan:Connect(function(I)
             if I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch then
@@ -10972,6 +10989,45 @@ end
             local Home = IsFull and Tab or GroupCols[ColIndex].ColumnScaler
           --  local Float, FloatZ = nil, 5
             local Float, FloatZ = nil, 100
+
+            
+
+
+
+            local function FloatApply(F, z)         -- đặt ZIndex cho cửa sổ + mọi thứ bên trong (nền không đè lên chữ nữa)
+                F.ZIndex = z
+                for _, d in ipairs(F:GetDescendants()) do
+                    if d:IsA('GuiObject') then
+                        local b = d:GetAttribute('BaseZ')
+                        if b == nil then b = d.ZIndex d:SetAttribute('BaseZ', b) end
+                        d.ZIndex = b + z
+                    end
+                end
+            end
+            local function FloatSolid(F, On)        -- nổi: nền đặc; dock: trả độ trong và ZIndex cũ
+                for _, d in ipairs(F:GetDescendants()) do
+                    if d:IsA('GuiObject') then
+                        if On then
+                            if d:GetAttribute('OrigT') == nil and d.BackgroundTransparency < 0.999
+                               and not FadeBlacklist[d.ClassName] and not IsProtected(d) then
+                                d:SetAttribute('OrigT', d.BackgroundTransparency)
+                                d.BackgroundTransparency = 0
+                            end
+                        else
+                            local o = d:GetAttribute('OrigT')
+                            if o ~= nil then d.BackgroundTransparency = o d:SetAttribute('OrigT', nil) end
+                            local b = d:GetAttribute('BaseZ')
+                            if b ~= nil then d.ZIndex = b d:SetAttribute('BaseZ', nil) end
+                        end
+                    end
+                end
+            end
+
+
+
+
+
+
             local TB = Group.GroupTitleBar
             local TitleText = TB.GroupTitleText
             local TBSize = TB.Size
@@ -11001,6 +11057,9 @@ end
 
             local function Dock()
                 if not Float then return end
+                FloatSolid(Float, false)
+                OpenFloats[Float] = nil
+
                 Group:SetAttribute('Detached', false)
                 Group:SetAttribute('ContentScale', GS)
                 TB.Parent = Group
@@ -11046,13 +11105,28 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = true
 
 
                 Float:SetAttribute('IsFloat', true)
+           
+
+
+
                 do
                     local F = Float
+                    OpenFloats[F] = true
+                    F.MouseEnter:Connect(function() F:SetAttribute('Hov', true) end)
+                    F.MouseLeave:Connect(function() F:SetAttribute('Hov', false) end)
                     F.InputBegan:Connect(function(Input)        -- bấm vào đâu trong cửa sổ cũng nổi lên trên cùng
                         if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-                            FloatZ = FloatZ + 1
-                            F.ZIndex = FloatZ
+                            FloatZ = FloatZ + 20
+                            FloatApply(F, FloatZ)
                         end
+                    end)
+                    F.DescendantAdded:Connect(function(d)       -- phần tử tạo thêm lúc đang nổi
+                        task.defer(function()
+                            if F.Parent and d.Parent and d:IsA('GuiObject') and d:GetAttribute('BaseZ') == nil then
+                                d:SetAttribute('BaseZ', d.ZIndex)
+                                d.ZIndex = d.ZIndex + F.ZIndex
+                            end
+                        end)
                     end)
                     task.spawn(function()                       -- nền / viền theo theme
                         while F.Parent and not BreakAllLoops do
@@ -11064,6 +11138,8 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = true
                         end
                     end)
                 end
+
+
 
 
 
@@ -11116,6 +11192,8 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
                     end)
                 end)
                 task.defer(SyncGroup)
+                FloatApply(Float, FloatZ)
+                FloatSolid(Float, true)
             end
 
             -- đóng group khi nổi thì cửa sổ co lại cho gọn
@@ -11130,13 +11208,22 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
                 and Input.UserInputType ~= Enum.UserInputType.Touch then return end
                 Down, Moved, StartIn = true, false, Input.Position
                 StartPos = Float and Float.Position or nil
-                if Float then FloatZ = FloatZ + 1 Float.ZIndex = FloatZ end
+                if Float then
+                    for Other in pairs(OpenFloats) do       -- có cửa sổ nổi khác nằm trên và đang bị trỏ vào => không kéo cái này
+                        if Other ~= Float and Other.Parent and Other:GetAttribute('Hov') and Other.ZIndex > Float.ZIndex then
+                            Down = false
+                            return
+                        end
+                    end
+                    FloatZ = FloatZ + 20
+                    FloatApply(Float, FloatZ)
+                end
 
                 Input.Changed:Connect(function()
                     if Input.UserInputState ~= Enum.UserInputState.End then return end
                     Down = false
                     if Float and Moved and Container.Main.Visible then      -- chỉ dock khi thật sự đã kéo
-                        local C = TB.AbsolutePosition + TB.AbsoluteSize / 2
+                        local C = Vector2.new(Input.Position.X, Input.Position.Y) + Library.DockOffset   -- vị trí CON TRỎ lúc thả                        
                         local P, S = Container.Main.AbsolutePosition, Container.Main.AbsoluteSize
                         if C.X >= P.X and C.X <= P.X + S.X and C.Y >= P.Y and C.Y <= P.Y + S.Y then
                             Dock()          -- thả lên khung hub = về chỗ cũ
