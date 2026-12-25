@@ -1116,6 +1116,8 @@ function Library:SetGroupColor(Color)
     end
 end
 
+Library.FloatTransparency = 0.1       -- độ trong của cửa sổ nổi (nền gần đặc)
+
 function Library:ResetGroupColor()
     GroupBgColor = nil      -- vòng lặp theme sẽ tự trả màu về theo theme
 end
@@ -1196,7 +1198,8 @@ local ProtectedSuffix = {
     'TextArea',          -- ô nhập nhiều dòng
     'ColorpickerButton', -- ô xem trước màu
     'DarknessPicker',    -- thanh chọn độ sáng của bảng màu
-    'RGBPicker'          -- bảng chọn màu
+    'RGBPicker',         -- bảng chọn màu
+    'ColorpickerPreview' -- ô vuông màu cạnh ô RGB
 }
 
 local function IsProtected(Item)
@@ -1221,16 +1224,11 @@ local function ResolveT(Item, T)
     return T
 end
 
--- local function FadeItem(Item, T)
---     if not Item:IsA('GuiObject') then return end
---     if FadeBlacklist[Item.ClassName] or IsProtected(Item) then return end
---     if Item.BackgroundTransparency < 0.999 then          -- khung không nền (=1) thì bỏ qua
---         Item.BackgroundTransparency = ResolveT(Item, T)
---     end
--- end
+
 
 local function FadeItem(Item, T)
     if not Item:IsA('GuiObject') then return end
+    if Item:GetAttribute('IsFloat') then Item.BackgroundTransparency = Library.FloatTransparency return end
     -- khung nền của group: dùng độ trong riêng nếu có
     if Item:GetAttribute('IsGroup') and GroupBgT ~= nil then
         Item.BackgroundTransparency = Item:GetAttribute('Detached') and 1 or GroupBgT
@@ -3247,6 +3245,224 @@ function Library:DestroyUI()
     NotifyHolder, NotifyLayout = nil, nil
 end
 -- ===== HẾT NOTIFICATION =====
+-- ===== UI ẢO XEM TRƯỚC MÀU (chỉ hiện khi chuột / ngón tay đang ở trong bảng màu) =====
+do
+    local Old = CoreGui:FindFirstChild('BBH | ColorPreview')
+    if Old then Old:Destroy() end
+end
+local PV = { Binds = {}, Marks = {}, Rims = {}, Live = {}, Key = nil, Color = nil, Gui = nil, Conn = nil }
+local PV_YEL = Color3.fromRGB(255, 220, 60)
+local PV_W = 300
+
+local function PVNew(Class, Parent, Props)
+    local o = Instance.new(Class)
+    for k, v in next, Props do o[k] = v end
+    o.Parent = Parent
+    return o
+end
+local function PVMark(key, o) PV.Marks[key] = PV.Marks[key] or {} table.insert(PV.Marks[key], o) end
+local function PVFrame(P, key, Props)
+    Props.BorderSizePixel = 0
+    local f = PVNew('Frame', P, Props)
+    if key then table.insert(PV.Binds, {f, 'BackgroundColor3', key}) PVMark(key, f) end
+    return f
+end
+local function PVCorner(o, r) PVNew('UICorner', o, {CornerRadius = UDim.new(0, r or 5)}) end
+local function PVStroke(o, key)
+    local s = PVNew('UIStroke', o, {Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border})
+    table.insert(PV.Binds, {s, 'Color', key})
+    PVMark(key, o)
+end
+local function PVText(P, text, key, x, y, w, align)
+    local t = PVNew('TextLabel', P, {
+        BackgroundTransparency = 1, Text = text, Font = Enum.Font.Gotham, TextSize = 13,
+        TextXAlignment = align or Enum.TextXAlignment.Left,
+        Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, 18)
+    })
+    table.insert(PV.Binds, {t, 'TextColor3', key})
+    PVMark(key, t)
+    return t
+end
+
+local function PVApply()          -- chỉ đổi màu tại chỗ (nhanh), màu đang chỉnh lấy trực tiếp từ ô vuông
+    local T = Library:ReturnTheme()
+    for _, b in ipairs(PV.Binds) do
+        local c = (b[3] == PV.Key and PV.Color) or T[b[3]]
+        if c and b[1].Parent then b[1][b[2]] = c end
+    end
+end
+
+local PVSpecimens = {
+    { Title = 'Cửa sổ', H = 96, Keys = {'BackgroundColor', 'SidebarColor', 'UIStrokeColor', 'ScrollBarColor', 'PrimaryTextColor'},
+      Build = function(P)
+        local W = PVFrame(P, 'BackgroundColor', {Size = UDim2.new(1, 0, 1, 0)}) PVCorner(W) PVStroke(W, 'UIStrokeColor')
+        local SB = PVFrame(W, 'SidebarColor', {Size = UDim2.new(0, 70, 1, 0)}) PVCorner(SB)
+        PVText(SB, 'Tab', 'PrimaryTextColor', 8, 8, 54)
+        PVText(W, 'Nội dung', 'PrimaryTextColor', 80, 8, 150)
+        PVFrame(W, 'ScrollBarColor', {Position = UDim2.new(1, -9, 0, 8), Size = UDim2.fromOffset(4, 50)})
+      end },
+    { Title = 'Toggle / nút', H = 30, Keys = {'PrimaryElementColor', 'SecondaryElementColor', 'PrimaryTextColor', 'UIStrokeColor'},
+      Build = function(P)
+        local F = PVFrame(P, 'PrimaryElementColor', {Size = UDim2.new(1, 0, 1, 0)}) PVCorner(F) PVStroke(F, 'UIStrokeColor')
+        PVText(F, 'Toggle', 'PrimaryTextColor', 8, 6, 170)
+        local B = PVFrame(F, 'SecondaryElementColor', {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(34, 16)})
+        PVCorner(B, 8)
+      end },
+    { Title = 'Slider', H = 44, Keys = {'PrimaryElementColor', 'SecondaryElementColor', 'PrimaryTextColor', 'SecondaryTextColor', 'UIStrokeColor'},
+      Build = function(P)
+        local F = PVFrame(P, 'PrimaryElementColor', {Size = UDim2.new(1, 0, 1, 0)}) PVCorner(F) PVStroke(F, 'UIStrokeColor')
+        PVText(F, 'Slider', 'PrimaryTextColor', 8, 3, 150)
+        PVText(F, '50', 'SecondaryTextColor', 236, 3, 40, Enum.TextXAlignment.Right)
+        local Tr = PVFrame(F, 'SecondaryElementColor', {Position = UDim2.fromOffset(8, 28), Size = UDim2.new(1, -16, 0, 6)}) PVCorner(Tr, 3)
+        local Fl = PVFrame(Tr, nil, {BackgroundColor3 = Color3.fromRGB(0, 125, 255), Size = UDim2.new(0.5, 0, 1, 0)}) PVCorner(Fl, 3)
+      end },
+    { Title = 'Ô khác (Other)', H = 26, Keys = {'OtherElementColor', 'PrimaryTextColor'},
+      Build = function(P)
+        local F = PVFrame(P, 'OtherElementColor', {Size = UDim2.new(1, 0, 1, 0)}) PVCorner(F)
+        PVText(F, 'Other element', 'PrimaryTextColor', 8, 4, 200)
+      end },
+    { Title = 'Bảng hỏi (Prompt)', H = 60, Keys = {'PromptColor', 'PrimaryTextColor', 'SecondaryTextColor', 'SecondaryElementColor'},
+      Build = function(P)
+        local F = PVFrame(P, 'PromptColor', {Size = UDim2.new(1, 0, 1, 0)}) PVCorner(F)
+        PVText(F, 'Reset Theme', 'PrimaryTextColor', 8, 4, 200)
+        PVText(F, 'Bạn có chắc không?', 'SecondaryTextColor', 8, 22, 220)
+        local B = PVFrame(F, 'SecondaryElementColor', {AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -8, 1, -5), Size = UDim2.fromOffset(50, 16)}) PVCorner(B, 4)
+      end },
+    { Title = 'Thông báo', H = 50, Keys = {'NotificationColor', 'NotificationUIStrokeColor', 'PrimaryTextColor', 'SecondaryTextColor'}, Notif = true,
+      Build = function(P)
+        local F = PVFrame(P, 'NotificationColor', {Size = UDim2.new(1, 0, 1, 0)}) PVCorner(F) PVStroke(F, 'NotificationUIStrokeColor')
+        PVText(F, 'BBH', 'PrimaryTextColor', 12, 5, 250)
+        PVText(F, 'Nội dung thông báo', 'SecondaryTextColor', 12, 26, 250)
+      end },
+}
+
+function Library:HideColorPreview(Key)
+    if Key and PV.Key ~= Key then return end
+    if PV.Conn then PV.Conn:Disconnect() PV.Conn = nil end
+    for _, r in ipairs(PV.Rims) do pcall(function() r:Destroy() end) end
+    PV.Rims, PV.Binds, PV.Marks, PV.Live, PV.Key = {}, {}, {}, {}, nil
+    if PV.Gui then PV.Gui:Destroy() PV.Gui = nil end
+end
+
+function Library:UpdateColorPreview(Key, Color)
+    if PV.Key == Key and PV.Gui then PV.Color = Color PVApply() end
+end
+
+function Library:ShowColorPreview(Key, Holder, Swatch, Color)
+    if PV.Key == Key and PV.Gui and PV.Gui.Parent then PV.Color = Color PVApply() return end
+    Library:HideColorPreview()
+    local T = Library:ReturnTheme()
+    if not T[Key] then return end
+    PV.Key, PV.Color = Key, Color or T[Key]
+
+    -- thông báo thật đang hiện ngoài màn hình?
+    local NG = CoreGui:FindFirstChild(NOTIFY_GUI)
+    if NG then
+        for _, o in ipairs(NG:GetDescendants()) do
+            if o.Name == 'Card' and o:IsA('GuiObject') and o.AbsoluteSize.X > 4 then
+                if Key == 'NotificationColor' or Key == 'NotificationUIStrokeColor' then
+                    PV.Live[#PV.Live + 1] = o
+                elseif Key == 'PrimaryTextColor' and o:FindFirstChild('NotificationTitle') then
+                    PV.Live[#PV.Live + 1] = o.NotificationTitle
+                elseif Key == 'SecondaryTextColor' and o:FindFirstChild('NotificationText') then
+                    PV.Live[#PV.Live + 1] = o.NotificationText
+                end
+            end
+        end
+    end
+
+    local Hub = CoreGui:FindFirstChild(UIName)
+    local Inset = true
+    if Hub and Hub:IsA('ScreenGui') then Inset = Hub.IgnoreGuiInset end      -- cùng hệ toạ độ với hub
+    local Gui = PVNew('ScreenGui', CoreGui, {Name = 'BBH | ColorPreview', ResetOnSpawn = false, DisplayOrder = 999999, IgnoreGuiInset = Inset})
+    PV.Gui = Gui
+
+    local Root = PVNew('Frame', Gui, {
+        BackgroundColor3 = Color3.fromRGB(12, 12, 12), BackgroundTransparency = 0.08, BorderSizePixel = 0,
+        Position = UDim2.fromOffset(16, 80), Size = UDim2.fromOffset(PV_W, 40)
+    })
+    PVCorner(Root, 6)
+    PVNew('UIStroke', Root, {Color = PV_YEL, Thickness = 1})
+    PVNew('TextLabel', Root, {
+        BackgroundTransparency = 1, Text = 'Xem trước (ảo): ' .. Key, TextColor3 = PV_YEL, Font = Enum.Font.GothamMedium, TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(8, 5), Size = UDim2.new(1, -16, 0, 16)
+    })
+
+    local y = 26
+    for _, S in ipairs(PVSpecimens) do
+        local Uses = false
+        for _, k in ipairs(S.Keys) do if k == Key then Uses = true break end end
+        if Uses and not (S.Notif and #PV.Live > 0) then
+            PVNew('TextLabel', Root, {
+                BackgroundTransparency = 1, Text = S.Title, TextColor3 = Color3.fromRGB(170, 170, 170), Font = Enum.Font.Gotham, TextSize = 11,
+                TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(8, y), Size = UDim2.new(1, -16, 0, 14)
+            })
+            local Body = PVNew('Frame', Root, {BackgroundTransparency = 1, Position = UDim2.fromOffset(8, y + 14), Size = UDim2.new(1, -16, 0, S.H)})
+            S.Build(Body)
+            y = y + 14 + S.H + 8
+        end
+    end
+    local PH = y + 2
+    Root.Size = UDim2.fromOffset(PV_W, PH)
+    PVApply()
+
+    local function Rim(o)
+        local F = PVNew('Frame', o, {BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), ZIndex = 50})
+        PVNew('UIStroke', F, {Color = PV_YEL, Thickness = 2})
+        PV.Rims[#PV.Rims + 1] = F
+    end
+    local Marks = PV.Marks[Key] or {}
+    for _, o in ipairs(Marks) do Rim(o) end
+    for _, o in ipairs(PV.Live) do Rim(o) end
+
+    local function MkLine() return PVNew('Frame', Gui, {AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, BackgroundColor3 = PV_YEL, ZIndex = 30, Visible = false}) end
+    local LineA, LineB = MkLine(), MkLine()
+    local function SetLine(L, A, B)
+        L.Visible = true
+        L.Size = UDim2.fromOffset((B - A).Magnitude, 2)
+        L.Position = UDim2.fromOffset((A.X + B.X) / 2, (A.Y + B.Y) / 2)
+        L.Rotation = math.deg(math.atan2(B.Y - A.Y, B.X - A.X))
+    end
+    local function Center(o) return o.AbsolutePosition + o.AbsoluteSize / 2 end
+    local function Nearest(list, From)
+        local Best, BD
+        for _, o in ipairs(list) do
+            if o.Parent then
+                local d = (Center(o) - From).Magnitude
+                if not BD or d < BD then Best, BD = o, d end
+            end
+        end
+        return Best
+    end
+
+    PV.Conn = game:GetService('RunService').RenderStepped:Connect(function()
+        if not (Holder.Parent and Swatch.Parent and Gui.Parent) then return end
+        local VP = Gui.AbsoluteSize
+        local HP = Holder.AbsolutePosition
+        local From = Center(Swatch)                          -- line xuất phát từ ô vuông cạnh ô RGB
+        local Main = Hub and Hub:FindFirstChild('Main')
+        local X = (Main and Main.AbsolutePosition.X or HP.X) - PV_W - 14
+        if X < 8 then
+            X = Main and (Main.AbsolutePosition.X + Main.AbsoluteSize.X + 14) or 8
+            if X + PV_W > VP.X then X = 8 end
+        end
+        Root.Position = UDim2.fromOffset(X, math.clamp(From.Y - PH / 2, 60, math.max(60, VP.Y - PH - 8)))
+        local A = Nearest(Marks, From)
+        if A then
+            local To = (X < From.X) and Vector2.new(A.AbsolutePosition.X + A.AbsoluteSize.X, A.AbsolutePosition.Y + A.AbsoluteSize.Y / 2) or Center(A)
+            SetLine(LineA, From, To)
+        end
+        local B = Nearest(PV.Live, From)
+        if B then SetLine(LineB, From, Center(B)) end
+    end)
+end
+
+local PrevDestroyPV = Library.DestroyUI
+function Library:DestroyUI()
+    Library:HideColorPreview()
+    PrevDestroyPV(self)
+end
+-- ===== HẾT UI ẢO XEM TRƯỚC MÀU =====
 ------------------
 
 function Library:CreateWindow(HubName, GameName, IntroText, IntroIcon, ImprovePerformance, ConfigFolder, Theme)
@@ -8713,26 +8929,100 @@ ColorpickerFunctions.Button  = ColorpickerButton
 ColorpickerFunctions.Preview = ColorpickerPreview
 ColorpickerFunctions.RgbBox  = RgbBox
 
+
 local WarnOverlay = Utility:Create('Frame', {
     Name = Name..'WarnOverlay', Parent = ColorpickerHolder,
     BackgroundColor3 = Color3.fromRGB(255, 60, 60), BackgroundTransparency = 0.82,
     BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 40), Visible = false, ZIndex = 1
 }, {
     Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }),
-    Utility:Create('UIStroke', { Color = Color3.fromRGB(255, 70, 70), Thickness = 1.5, ApplyStrokeMode = 'Border' })
+    Utility:Create('UIStroke', { Name = 'WarnStroke', Color = Color3.fromRGB(255, 70, 70), Thickness = 1.5, ApplyStrokeMode = 'Border' })
+})
+local WarnIcon = Utility:Create('ImageLabel', {
+    Name = Name..'WarnIcon', Parent = ColorpickerHolder, BackgroundTransparency = 1,
+    Image = 'rbxassetid://139829003087047', Position = UDim2.new(0, 178, 0.5, -8),
+    Size = UDim2.fromOffset(16, 16), Visible = false, ZIndex = 4
 })
 local WarnLabel = Utility:Create('TextLabel', {
     Name = Name..'WarnLabel', Parent = ColorpickerHolder, BackgroundTransparency = 1,
     AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(0, 274, 0, 20),
-    Size = UDim2.new(0, 80, 0, 30), Font = Enum.Font.GothamMedium, Text = '',
+    Size = UDim2.new(0, 78, 0, 30), Font = Enum.Font.GothamMedium, Text = '',
     TextColor3 = Color3.fromRGB(255, 90, 90), TextScaled = true,
     TextXAlignment = Enum.TextXAlignment.Right, Visible = false, ZIndex = 4
 }, { Utility:Create('UITextSizeConstraint', { MaxTextSize = 11, MinTextSize = 7 }) })
 
+local function WLum(c)
+    local function f(x) return x <= 0.03928 and x / 12.92 or ((x + 0.055) / 1.055) ^ 2.4 end
+    return 0.2126 * f(c.R) + 0.7152 * f(c.G) + 0.0722 * f(c.B)
+end
+local function WRatio(a, b)
+    local la, lb = WLum(a), WLum(b)
+    if la < lb then la, lb = lb, la end
+    return (la + 0.05) / (lb + 0.05)
+end
+local function PickWarnColor()      -- chọn màu cảnh báo dễ thấy nhất trên nền của ô này
+    local Bg = Library:ReturnTheme().PrimaryElementColor:Lerp(Color3.fromRGB(255, 60, 60), 0.18)
+    local List = { Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 215, 70), Color3.fromRGB(255, 255, 255), Color3.fromRGB(70, 225, 255), Color3.fromRGB(0, 0, 0) }
+    local Best, BR = List[1], 0
+    for _, c in ipairs(List) do
+        local r = WRatio(c, Bg)
+        if r >= 4.5 then return c end          -- màu đầu tiên đủ rõ (ưu tiên đỏ)
+        if r > BR then Best, BR = c, r end
+    end
+    return Best
+end
+
 function ColorpickerFunctions:SetWarning(Text)
-    WarnOverlay.Visible = Text ~= nil
-    WarnLabel.Visible = Text ~= nil
+    local On = Text ~= nil
+    WarnOverlay.Visible, WarnIcon.Visible, WarnLabel.Visible = On, On, On
     WarnLabel.Text = Text or ''
+    if On then
+        local C = PickWarnColor()
+        WarnLabel.TextColor3, WarnIcon.ImageColor3 = C, C
+        WarnOverlay.WarnStroke.Color = C
+    end
+end
+
+-- UI ảo xem trước màu: chỉ hiện khi chuột / ngón tay đang trong bảng màu (kể cả thanh sáng-tối, kể cả đang giữ kéo)
+if Library:ReturnTheme()[Name] ~= nil then
+    local UIS = game:GetService('UserInputService')
+    local Hot, Dragging = {}, false
+    local function DropOpen() return ColorpickerDropdown.Visible and ColorpickerDropdown.Size.Y.Offset > 10 end
+    local function Refresh()
+        if DropOpen() and (Dragging or next(Hot) ~= nil) then
+            Library:ShowColorPreview(Name, ColorpickerHolder, ColorpickerPreview, ColorpickerPreview.BackgroundColor3)
+        else
+            Library:HideColorPreview(Name)
+        end
+    end
+    for _, o in ipairs({ColorpickerDropdown, RGBPicker, DarknessPicker}) do
+        o.MouseEnter:Connect(function() Hot[o] = true Refresh() end)
+        o.MouseLeave:Connect(function() Hot[o] = nil task.defer(Refresh) end)
+    end
+    for _, o in ipairs({RGBPicker, DarknessPicker}) do
+        o.InputBegan:Connect(function(I)
+            if I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch then
+                Dragging = true
+                Refresh()
+            end
+        end)
+    end
+    UIS.InputEnded:Connect(function(I)
+        if Dragging and (I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch) then
+            Dragging = false
+            task.defer(Refresh)
+        end
+    end)
+    ColorpickerPreview:GetPropertyChangedSignal('BackgroundColor3'):Connect(function()
+        Library:UpdateColorPreview(Name, ColorpickerPreview.BackgroundColor3)
+    end)
+    ColorpickerDropdown:GetPropertyChangedSignal('Visible'):Connect(function()
+        if not ColorpickerDropdown.Visible then
+            for k in pairs(Hot) do Hot[k] = nil end
+            Dragging = false
+            Library:HideColorPreview(Name)
+        end
+    end)
 end
 
 
@@ -10680,7 +10970,8 @@ end
             local FLOAT_SCALE = 0.9              -- zoom mặc định khi nổi
             local FLOAT_MAX_H = 380              -- cao tối đa lúc mới kéo ra (dài hơn thì cuộn)
             local Home = IsFull and Tab or GroupCols[ColIndex].ColumnScaler
-            local Float, FloatZ = nil, 5
+          --  local Float, FloatZ = nil, 5
+            local Float, FloatZ = nil, 100
             local TB = Group.GroupTitleBar
             local TitleText = TB.GroupTitleText
             local TBSize = TB.Size
@@ -10736,8 +11027,9 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = true
                 Float = Utility:Create('Frame', {
                     Name = GroupName..'Float',
                     Parent = Container,
-                    BackgroundColor3 = GroupBgColor or Utility:Darken(Theme.BackgroundColor),
-                    BackgroundTransparency = GroupBgT or CurrentTransparency,
+                    BackgroundColor3 = Theme.BackgroundColor,
+                    BackgroundTransparency = Library.FloatTransparency,
+                    Active = true,                      -- chặn input xuống các khung phía dưới (không kéo chung nữa)
                     BorderSizePixel = 0,
                     ClipsDescendants = true,
                     Size = UDim2.fromOffset(FW, FH),
@@ -10748,6 +11040,37 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = true
                     Utility:Create('UICorner', { CornerRadius = UDim.new(0, 6) }),
                     Utility:Create('UIStroke', { Name = 'FloatStroke', ApplyStrokeMode = 'Border', Color = Theme.UIStrokeColor, Thickness = 1 })
                 })
+
+
+
+
+
+                Float:SetAttribute('IsFloat', true)
+                do
+                    local F = Float
+                    F.InputBegan:Connect(function(Input)        -- bấm vào đâu trong cửa sổ cũng nổi lên trên cùng
+                        if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+                            FloatZ = FloatZ + 1
+                            F.ZIndex = FloatZ
+                        end
+                    end)
+                    task.spawn(function()                       -- nền / viền theo theme
+                        while F.Parent and not BreakAllLoops do
+                            pcall(function()
+                                F.BackgroundColor3 = Theme.BackgroundColor
+                                F.FloatStroke.Color = Theme.UIStrokeColor
+                            end)
+                            task.wait(0.5)
+                        end
+                    end)
+                end
+
+
+
+
+
+
+
 
                 -- thanh tiêu đề ghim ở trên, nội dung group nằm trong khung cuộn
                 local Scroll = Utility:Create('ScrollingFrame', {
