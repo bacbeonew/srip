@@ -1104,7 +1104,7 @@ function Library:SetGroupTransparency(Value)
     GroupBgT = Value ~= nil and math.clamp(tonumber(Value) or 0, 0, 0.95) or nil
     for _, G in ipairs(GroupFrames) do
         if G.Parent then
-            G.BackgroundTransparency = GroupBgT or CurrentTransparency
+            G.BackgroundTransparency = G:GetAttribute('Detached') and 1 or (GroupBgT or CurrentTransparency)
         end
     end
 end
@@ -1233,7 +1233,7 @@ local function FadeItem(Item, T)
     if not Item:IsA('GuiObject') then return end
     -- khung nền của group: dùng độ trong riêng nếu có
     if Item:GetAttribute('IsGroup') and GroupBgT ~= nil then
-        Item.BackgroundTransparency = GroupBgT
+        Item.BackgroundTransparency = Item:GetAttribute('Detached') and 1 or GroupBgT
         return
     end
     if FadeBlacklist[Item.ClassName] or IsProtected(Item) then return end
@@ -8706,6 +8706,39 @@ RgbBox.FocusLost:Connect(function()
     if not Args[1] == true then Config[Name] = Utility:SplitColor(C) end
 end)
 
+
+
+ColorpickerFunctions.Holder  = ColorpickerHolder
+ColorpickerFunctions.Button  = ColorpickerButton
+ColorpickerFunctions.Preview = ColorpickerPreview
+ColorpickerFunctions.RgbBox  = RgbBox
+
+local WarnOverlay = Utility:Create('Frame', {
+    Name = Name..'WarnOverlay', Parent = ColorpickerHolder,
+    BackgroundColor3 = Color3.fromRGB(255, 60, 60), BackgroundTransparency = 0.82,
+    BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 40), Visible = false, ZIndex = 1
+}, {
+    Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }),
+    Utility:Create('UIStroke', { Color = Color3.fromRGB(255, 70, 70), Thickness = 1.5, ApplyStrokeMode = 'Border' })
+})
+local WarnLabel = Utility:Create('TextLabel', {
+    Name = Name..'WarnLabel', Parent = ColorpickerHolder, BackgroundTransparency = 1,
+    AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(0, 274, 0, 20),
+    Size = UDim2.new(0, 80, 0, 30), Font = Enum.Font.GothamMedium, Text = '',
+    TextColor3 = Color3.fromRGB(255, 90, 90), TextScaled = true,
+    TextXAlignment = Enum.TextXAlignment.Right, Visible = false, ZIndex = 4
+}, { Utility:Create('UITextSizeConstraint', { MaxTextSize = 11, MinTextSize = 7 }) })
+
+function ColorpickerFunctions:SetWarning(Text)
+    WarnOverlay.Visible = Text ~= nil
+    WarnLabel.Visible = Text ~= nil
+    WarnLabel.Text = Text or ''
+end
+
+
+
+
+
                 ConfigUpdates[Name] = ColorpickerFunctions
                 return ColorpickerFunctions
             end
@@ -10684,6 +10717,8 @@ end
                 TitleText.Size = UDim2.new(1, -44, 1, 0)
                 BtnPlus.Visible, BtnMinus.Visible = false, false
                 Group.Parent = Home
+                Group.BackgroundTransparency = GroupBgT or CurrentTransparency
+if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = true end
                 Float:Destroy()
                 Float = nil
                 task.defer(SyncGroup)
@@ -10732,6 +10767,8 @@ end
                 Group:SetAttribute('ContentScale', Zoom)
                 Group.Parent = Scroll
                 Group.Position = UDim2.new()
+                Group.BackgroundTransparency = 1
+if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = false end
 
                 -- góc kéo chỉnh dài / rộng
                 local Grip = Utility:Create('TextButton', {
