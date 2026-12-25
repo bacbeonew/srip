@@ -4693,17 +4693,38 @@ function Library:GetGuiMouse()
 end
 
 
+
+
+
+
 -- ===== VÙNG THẢ GROUP (chỉ khu vực chứa group, không gồm sidebar tab / search) =====
 local DropHint, DropConn
 local function DropZone()
     local M = Container:FindFirstChild('Main')
     return M and M:FindFirstChild('TabContainer')
 end
-function Library:InDropZone()
+local function DropRect()
     local Z = DropZone()
-    if not Z or not Container.Main.Visible then return false end
+    if not Z then return end
+    local Tab
+    local Folder = Z:FindFirstChild('TabsFolder')
+    if Folder then
+        for _, c in ipairs(Folder:GetChildren()) do
+            if c:IsA('ScrollingFrame') and c.Visible then Tab = c break end
+        end
+    end
+    local R = Tab or Z
+    local P, S = R.AbsolutePosition, R.AbsoluteSize
+    local Right = math.max(P.X + S.X, Z.AbsolutePosition.X + Z.AbsoluteSize.X)      -- phủ hết bề ngang
+    local Left = math.min(P.X, Z.AbsolutePosition.X)
+    local In = 6                                                                      -- chiều cao nhỏ lại một chút
+    return Vector2.new(Left, P.Y + In), Vector2.new(Right - Left, S.Y - In * 2)
+end
+function Library:InDropZone()
+    if not Container.Main.Visible then return false end
+    local P, S = DropRect()
+    if not P then return false end
     local M = Library:GetGuiMouse()
-    local P, S = Z.AbsolutePosition, Z.AbsoluteSize
     return M.X >= P.X and M.X <= P.X + S.X and M.Y >= P.Y and M.Y <= P.Y + S.Y
 end
 function Library:SetDropHint(On)
@@ -4713,32 +4734,33 @@ function Library:SetDropHint(On)
         return
     end
     if DropHint and DropHint.Parent then return end
-    if not DropZone() then return end
+    if not DropRect() then return end
     DropHint = Utility:Create('Frame', {
         Name = 'BBHDropHint', Parent = Container, BackgroundTransparency = 1, BorderSizePixel = 0,
         ZIndex = 100000, Active = false
     }, {
-        Utility:Create('UICorner', { CornerRadius = UDim.new(0, 6) }),
-        Utility:Create('UIStroke', { Name = 'HintStroke', Thickness = 3, ApplyStrokeMode = 'Border', Color = Color3.fromHSV(math.random(), 0.85, 1) })
+        Utility:Create('UIStroke', { Name = 'HintStroke', Thickness = 2, ApplyStrokeMode = 'Border', Color = Color3.fromHSV(math.random(), 0.85, 1) })
     })
     local Acc = 0
     DropConn = game:GetService('RunService').RenderStepped:Connect(function(dt)
-        local Z = DropZone()
-        if not (DropHint and DropHint.Parent and Z) then
+        local P, S = DropRect()
+        if not (DropHint and DropHint.Parent and P) then
             if DropConn then DropConn:Disconnect() DropConn = nil end
             return
         end
-        local P, S, Off = Z.AbsolutePosition, Z.AbsoluteSize, ScreenProbe.AbsolutePosition
+        local Off = ScreenProbe.AbsolutePosition
         DropHint.Position = UDim2.fromOffset(P.X - Off.X, P.Y - Off.Y)
         DropHint.Size = UDim2.fromOffset(S.X, S.Y)
         Acc = Acc + dt
-        if Acc >= 0.15 then                                   -- đổi màu ngẫu nhiên
+        if Acc >= 0.15 then
             Acc = 0
-            DropHint.HintStroke.Color = Color3.fromHSV(math.random(), 0.85, 1)
+            DropHint.HintStroke.Color = Color3.fromHSV(math.random(), 0.85, 1)     -- đổi màu ngẫu nhiên
         end
     end)
 end
 -- ===== HẾT VÙNG THẢ =====
+
+
 
 
 
@@ -11080,6 +11102,31 @@ end
                 end
             end
 
+            local function FloatFit(F, On)          -- chữ dài: xuống dòng trước, vẫn chật thì thu nhỏ (tối thiểu cỡ 8)
+                for _, d in ipairs(F:GetDescendants()) do
+                    if d:IsA('TextLabel') or (d:IsA('TextButton') and d.Text ~= '') then
+                        if On then
+                            if d:GetAttribute('FitOn') == nil and d.Text ~= '' and d.Name ~= 'GroupTitleText'
+                               and d.AutomaticSize == Enum.AutomaticSize.None and d.TextSize > 8 then
+                                d:SetAttribute('FitOn', true)
+                                d:SetAttribute('FitScaled', d.TextScaled)
+                                d:SetAttribute('FitWrapped', d.TextWrapped)
+                                local C = Instance.new('UITextSizeConstraint')
+                                C.Name, C.MaxTextSize, C.MinTextSize, C.Parent = 'BBHFit', d.TextSize, 8, d
+                                d.TextWrapped = true
+                                d.TextScaled = true
+                            end
+                        elseif d:GetAttribute('FitOn') then
+                            local C = d:FindFirstChild('BBHFit')
+                            if C then C:Destroy() end
+                            d.TextScaled = d:GetAttribute('FitScaled') == true
+                            d.TextWrapped = d:GetAttribute('FitWrapped') == true
+                            d:SetAttribute('FitOn', nil)
+                        end
+                    end
+                end
+            end
+
 
 
 
@@ -11131,7 +11178,7 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = true
                 task.defer(SyncGroup)
             end
 
-            local Resizing, RS0, RW0, RH0 = false, nil, 0, 0
+            local Resizing, RS0, RW0, RH0, RZ0 = false, nil, 0, 0, 1
 
             local function Undock()
                 if Float then return end
@@ -11163,6 +11210,11 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = true
 
                 Float:SetAttribute('IsFloat', true)
            
+
+                Utility:Create('TextButton', {            -- chặn mọi cú bấm xuyên xuống nút phía sau
+                    Name = 'FloatSink', Parent = Float, BackgroundTransparency = 1, Text = '',
+                    AutoButtonColor = false, Active = true, Size = UDim2.new(1, 0, 1, 0), ZIndex = 1
+                })
 
 
 
@@ -11216,8 +11268,8 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = true
                 TB.Parent = Float
                 TB.Position = UDim2.fromOffset(GROUP_PAD, GROUP_PAD)
                 TB.Size = UDim2.new(1, -GROUP_PAD * 2, 0, 34)
-                TitleText.Size = UDim2.new(1, -104, 1, 0)
-                BtnPlus.Visible, BtnMinus.Visible = true, true
+                TUDim2.new(1, -44, 1, 0)
+                BtnPlus.Visible, BtnMinus.Visible = false, false
 
                 Group:SetAttribute('Detached', true)
                 Group:SetAttribute('ContentScale', Zoom)
@@ -11243,7 +11295,7 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
                 Grip.InputBegan:Connect(function(Input)
                     if Input.UserInputType ~= Enum.UserInputType.MouseButton1
                     and Input.UserInputType ~= Enum.UserInputType.Touch then return end
-                    Resizing, RS0, RW0, RH0 = true, Input.Position, FW, FH
+                    Resizing, RS0, RW0, RH0, RZ0 = true, Input.Position, FW, FH, Zoom
                     local RConn
                     RConn = Input.Changed:Connect(function()
                         if Input.UserInputState == Enum.UserInputState.End then
@@ -11307,10 +11359,11 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
                 if Input.UserInputType ~= Enum.UserInputType.MouseMovement
                 and Input.UserInputType ~= Enum.UserInputType.Touch then return end
                 if Resizing and Float then
-                    local D = (Input.Position - RS0) / Zoom
-                    FW = math.clamp(RW0 + D.X, 240, 1100)
-                    FH = math.clamp(RH0 + D.Y, 120, 900)
+                    local D = Input.Position - RS0
+                    Zoom = RZ0 + D.X / math.max(FW, 1)                                  -- kéo ngang = đổi scale
+                    FH = math.clamp(RH0 + D.Y / math.max(RZ0, 0.1), 120, 900)            -- kéo dọc = chiều cao
                     Float.Size = UDim2.fromOffset(FW, FH)
+                    ApplyZoom()
                     return
                 end
                 if not Down then return end
