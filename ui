@@ -4722,7 +4722,7 @@ local function DropRect()
     local P, S = R.AbsolutePosition, R.AbsoluteSize
     local Right = math.max(P.X + S.X, Z.AbsolutePosition.X + Z.AbsoluteSize.X)      -- phủ hết bề ngang
     local Left = math.min(P.X, Z.AbsolutePosition.X)
-    local PX, PY = Library.DropPadX or 7, Library.DropPadY or 10          -- PX = thu vào từ mỗi bên
+    local PX, PY = Library.DropPadX or 8, Library.DropPadY or 14          -- PX = thu vào từ mỗi bên
     local MainF = Container:FindFirstChild('Main')
     if MainF then                                                          -- không bao giờ tràn ra ngoài cửa sổ hub
         Left = math.max(Left, MainF.AbsolutePosition.X)
