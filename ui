@@ -6037,33 +6037,37 @@ end
         end
     end
 
+
+
+
     do
-        local CornerGrip = Utility:Create('TextButton', {
-            Name = 'UIResizeGrip', Parent = Main, Text = '', BackgroundTransparency = 1, AutoButtonColor = false,
-            AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -3, 1, -3), Size = UDim2.fromOffset(20, 20), ZIndex = 450
-        })
-        for _, Cfg in ipairs({ { 12, 8 }, { 8, 12 } }) do
+        local CornerGrip = Utility:Create('TextButton', {            -- nằm NGOÀI góc dưới phải của UI
+            Name = 'UIResizeGrip', Parent = Main, Text = '', BackgroundTransparency = 0.35, AutoButtonColor = false,
+            BackgroundColor3 = Theme.SecondaryElementColor,
+            AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(1, 6, 1, 6), Size = UDim2.fromOffset(24, 24), ZIndex = 450
+        }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }) })
+        for _, Cfg in ipairs({ { 13, 9 }, { 9, 13 } }) do
             Utility:Create('Frame', {
                 Name = 'UIResizeGripLine', Parent = CornerGrip, ZIndex = 451, AnchorPoint = Vector2.new(0.5, 0.5),
                 Position = UDim2.fromOffset(Cfg[1] + 1, Cfg[1] + 1), Size = UDim2.fromOffset(Cfg[2], 2), Rotation = -45,
-                BackgroundColor3 = Theme.SecondaryTextColor, BorderSizePixel = 0
+                BackgroundColor3 = Theme.PrimaryTextColor, BorderSizePixel = 0
             })
         end
-        local HeightBar = Utility:Create('TextButton', {
+        local HeightBar = Utility:Create('TextButton', {              -- nằm NGOÀI, ngay dưới đáy UI
             Name = 'UIHeightBar', Parent = Main, Text = '', AutoButtonColor = false,
-            AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -2), Size = UDim2.fromOffset(110, 6),
-            BackgroundColor3 = Theme.SecondaryTextColor, BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 450
-        }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 3) }) })
+            AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 6), Size = UDim2.fromOffset(120, 8),
+            BackgroundColor3 = Theme.SecondaryElementColor, BackgroundTransparency = 0.35, BorderSizePixel = 0, ZIndex = 450
+        }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
 
         local Mode, P0, S0, W0, H0, Pos0
         local function IsClick(I) return I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch end
-        CornerGrip.InputBegan:Connect(function(Input)           -- góc: đổi scale (dài + rộng cùng lúc)
+        CornerGrip.InputBegan:Connect(function(Input)           -- góc: đổi scale, giữ góc trên-trái
             if not IsClick(Input) or IsMinimized then return end
             Mode, P0, S0, W0, Pos0 = 'scale', Input.Position, MainScale.Scale, math.max(Main.AbsoluteSize.X, 1), Main.Position
         end)
-        HeightBar.InputBegan:Connect(function(Input)            -- thanh đáy: chỉ đổi chiều dài (cao)
+        HeightBar.InputBegan:Connect(function(Input)            -- thanh dưới: chỉ đổi chiều dài, đáy đi theo chuột
             if not IsClick(Input) or IsMinimized then return end
-            Mode, P0, H0 = 'height', Input.Position, WindowHeight
+            Mode, P0, H0, Pos0 = 'height', Input.Position, WindowHeight, Main.Position
         end)
         UserInputService.InputEnded:Connect(function(Input)
             if IsClick(Input) then Mode = nil end
@@ -6071,16 +6075,21 @@ end
         UserInputService.InputChanged:Connect(function(Input)
             if not Mode then return end
             if Input.UserInputType ~= Enum.UserInputType.MouseMovement and Input.UserInputType ~= Enum.UserInputType.Touch then return end
+            local A = Main.AnchorPoint                          -- Main neo ở giữa (0.5, 0.5) nên phải bù vị trí
             if Mode == 'scale' then
                 local S1 = math.clamp(S0 * (W0 + (Input.Position.X - P0.X)) / W0, 0.3, 1.5)
                 MainScale.Scale = S1
-                local A = Main.AnchorPoint                         -- giữ góc trên-trái đứng yên khi scale
                 Main.Position = UDim2.new(
                     Pos0.X.Scale, Pos0.X.Offset + A.X * Main.Size.X.Offset * (S1 - S0),
                     Pos0.Y.Scale, Pos0.Y.Offset + A.Y * Main.Size.Y.Offset * (S1 - S0)
                 )
             else
-                SetWindowHeight(math.clamp(H0 + (Input.Position.Y - P0.Y) / math.max(MainScale.Scale, 0.1), 300, 900))
+                local H1 = math.clamp(H0 + (Input.Position.Y - P0.Y) / math.max(MainScale.Scale, 0.1), 300, 900)
+                SetWindowHeight(H1)
+                Main.Position = UDim2.new(
+                    Pos0.X.Scale, Pos0.X.Offset,
+                    Pos0.Y.Scale, Pos0.Y.Offset + A.Y * (H1 - H0) * MainScale.Scale
+                )
             end
         end)
     end
