@@ -11187,8 +11187,12 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
                     if Input.UserInputType ~= Enum.UserInputType.MouseButton1
                     and Input.UserInputType ~= Enum.UserInputType.Touch then return end
                     Resizing, RS0, RW0, RH0 = true, Input.Position, FW, FH
-                    Input.Changed:Connect(function()
-                        if Input.UserInputState == Enum.UserInputState.End then Resizing = false end
+                    local RConn
+                    RConn = Input.Changed:Connect(function()
+                        if Input.UserInputState == Enum.UserInputState.End then
+                            Resizing = false
+                            RConn:Disconnect()
+                        end
                     end)
                 end)
                 task.defer(SyncGroup)
@@ -11218,18 +11222,23 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
                     FloatZ = FloatZ + 20
                     FloatApply(Float, FloatZ)
                 end
-
-                Input.Changed:Connect(function()
+                local Conn
+                Conn = Input.Changed:Connect(function()
                     if Input.UserInputState ~= Enum.UserInputState.End then return end
+                    Conn:Disconnect()                       -- chỉ chạy 1 lần cho lần bấm này (trước đây bị dồn lại nhiều lần)
+                    if not Down then return end             -- lần bấm này đã bị huỷ (có cửa sổ khác nằm trên)
                     Down = false
-                    if Float and Moved and Container.Main.Visible then      -- chỉ dock khi thật sự đã kéo
-                        local C = Vector2.new(Input.Position.X, Input.Position.Y) + Library.DockOffset   -- vị trí CON TRỎ lúc thả                        
+                    local WasMoved = Moved
+                    Moved = false
+                    if Float and WasMoved and Container.Main.Visible then      -- chỉ dock khi thật sự đã kéo
+                        local C = Vector2.new(Input.Position.X, Input.Position.Y) + Library.DockOffset   -- vị trí CON TRỎ lúc thả
                         local P, S = Container.Main.AbsolutePosition, Container.Main.AbsoluteSize
                         if C.X >= P.X and C.X <= P.X + S.X and C.Y >= P.Y and C.Y <= P.Y + S.Y then
-                            Dock()          -- thả lên khung hub = về chỗ cũ
+                            Dock()          -- thả con trỏ trong khung hub = về chỗ cũ
                         end
                     end
                 end)
+               
             end)
 
             UserInputService.InputChanged:Connect(function(Input)
