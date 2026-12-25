@@ -4691,6 +4691,63 @@ function Library:GetGuiMouse()
     local Eff = View - Container.AbsoluteSize          -- phần màn hình bị inset che
     return M - (Eff - ScreenProbe.AbsolutePosition)
 end
+
+
+-- ===== VÙNG THẢ GROUP (chỉ khu vực chứa group, không gồm sidebar tab / search) =====
+local DropHint, DropConn
+local function DropZone()
+    local M = Container:FindFirstChild('Main')
+    return M and M:FindFirstChild('TabContainer')
+end
+function Library:InDropZone()
+    local Z = DropZone()
+    if not Z or not Container.Main.Visible then return false end
+    local M = Library:GetGuiMouse()
+    local P, S = Z.AbsolutePosition, Z.AbsoluteSize
+    return M.X >= P.X and M.X <= P.X + S.X and M.Y >= P.Y and M.Y <= P.Y + S.Y
+end
+function Library:SetDropHint(On)
+    if not On then
+        if DropConn then DropConn:Disconnect() DropConn = nil end
+        if DropHint then DropHint:Destroy() DropHint = nil end
+        return
+    end
+    if DropHint and DropHint.Parent then return end
+    if not DropZone() then return end
+    DropHint = Utility:Create('Frame', {
+        Name = 'BBHDropHint', Parent = Container, BackgroundTransparency = 1, BorderSizePixel = 0,
+        ZIndex = 100000, Active = false
+    }, {
+        Utility:Create('UICorner', { CornerRadius = UDim.new(0, 6) }),
+        Utility:Create('UIStroke', { Name = 'HintStroke', Thickness = 3, ApplyStrokeMode = 'Border', Color = Color3.fromHSV(math.random(), 0.85, 1) })
+    })
+    local Acc = 0
+    DropConn = game:GetService('RunService').RenderStepped:Connect(function(dt)
+        local Z = DropZone()
+        if not (DropHint and DropHint.Parent and Z) then
+            if DropConn then DropConn:Disconnect() DropConn = nil end
+            return
+        end
+        local P, S, Off = Z.AbsolutePosition, Z.AbsoluteSize, ScreenProbe.AbsolutePosition
+        DropHint.Position = UDim2.fromOffset(P.X - Off.X, P.Y - Off.Y)
+        DropHint.Size = UDim2.fromOffset(S.X, S.Y)
+        Acc = Acc + dt
+        if Acc >= 0.15 then                                   -- đổi màu ngẫu nhiên
+            Acc = 0
+            DropHint.HintStroke.Color = Color3.fromHSV(math.random(), 0.85, 1)
+        end
+    end)
+end
+-- ===== HẾT VÙNG THẢ =====
+
+
+
+
+
+
+
+
+
 ---------------------------
 local GuiService = game:GetService('GuiService')
 local TooltipFrame, TooltipLabel, TooltipConn
@@ -11226,17 +11283,22 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
                 Conn = Input.Changed:Connect(function()
                     if Input.UserInputState ~= Enum.UserInputState.End then return end
                     Conn:Disconnect()                       -- chỉ chạy 1 lần cho lần bấm này (trước đây bị dồn lại nhiều lần)
+                    Library:SetDropHint(false)
                     if not Down then return end             -- lần bấm này đã bị huỷ (có cửa sổ khác nằm trên)
                     Down = false
                     local WasMoved = Moved
                     Moved = false
-                    if Float and WasMoved and Container.Main.Visible then      -- chỉ dock khi thật sự đã kéo
-                        local C = Vector2.new(Input.Position.X, Input.Position.Y) + Library.DockOffset   -- vị trí CON TRỎ lúc thả
-                        local P, S = Container.Main.AbsolutePosition, Container.Main.AbsoluteSize
-                        if C.X >= P.X and C.X <= P.X + S.X and C.Y >= P.Y and C.Y <= P.Y + S.Y then
-                            Dock()          -- thả con trỏ trong khung hub = về chỗ cũ
-                        end
+                    -- if Float and WasMoved and Container.Main.Visible then      -- chỉ dock khi thật sự đã kéo
+                    --     local C = Vector2.new(Input.Position.X, Input.Position.Y) + Library.DockOffset   -- vị trí CON TRỎ lúc thả
+                    --     local P, S = Container.Main.AbsolutePosition, Container.Main.AbsoluteSize
+                    --     if C.X >= P.X and C.X <= P.X + S.X and C.Y >= P.Y and C.Y <= P.Y + S.Y then
+                    --         Dock()          -- thả con trỏ trong khung hub = về chỗ cũ
+                    --     end
+                    -- end
+                    if Float and WasMoved and Library:InDropZone() then
+                        Dock()          -- thả con trỏ trong vùng chứa group = về chỗ cũ
                     end
+
                 end)
                
             end)
@@ -11263,6 +11325,7 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
                 if not StartPos then StartPos, StartIn = Float.Position, Input.Position return end
                 if D.Magnitude >= 4 then Moved = true end
                 Float.Position = UDim2.fromOffset(StartPos.X.Offset + D.X, StartPos.Y.Offset + D.Y)
+                Library:SetDropHint(Moved and Library:InDropZone())
             end)
             -- ===== HẾT KÉO GROUP =====
 
