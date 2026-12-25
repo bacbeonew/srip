@@ -4647,6 +4647,7 @@ DragButton.InputBegan:Connect(function(Input)
         Input.Changed:Connect(function()
             if Input.UserInputState == Enum.UserInputState.End then
                 Dragging = false
+                Library.MainDragAbs = nil
             end
         end)
     end
@@ -4659,6 +4660,7 @@ UserInputService.InputChanged:Connect(function(Input)
 
             local Delta = Input.Position - DragStart
             Delta = Library:ClampDelta(StartAbs, Vector2.new(Delta.X, Delta.Y), Main.AbsoluteSize)
+            Library.MainDragAbs = StartAbs + Delta       -- vị trí đích thật của Main trong frame này
 
             Main.Position = UDim2.new(
                 StartPosition.X.Scale,
@@ -4720,8 +4722,13 @@ local function DropRect()
     local P, S = R.AbsolutePosition, R.AbsoluteSize
     local Right = math.max(P.X + S.X, Z.AbsolutePosition.X + Z.AbsoluteSize.X)      -- phủ hết bề ngang
     local Left = math.min(P.X, Z.AbsolutePosition.X)
-    local PX, PY = Library.DropPadX or 6, Library.DropPadY or 12      -- chỉnh 2 số này nếu muốn
-    return Vector2.new(Left - PX, P.Y + PY), Vector2.new(Right - Left + PX * 2, S.Y - PY * 2)
+    local PX, PY = Library.DropPadX or 6, Library.DropPadY or 8          -- PX = thu vào từ mỗi bên
+    local MainF = Container:FindFirstChild('Main')
+    if MainF then                                                          -- không bao giờ tràn ra ngoài cửa sổ hub
+        Left = math.max(Left, MainF.AbsolutePosition.X)
+        Right = math.min(Right, MainF.AbsolutePosition.X + MainF.AbsoluteSize.X)
+    end
+    return Vector2.new(Left + PX, P.Y + PY), Vector2.new(Right - Left - PX * 2, S.Y - PY * 2)
 end
 function Library:InDropZone()
     if not Container.Main.Visible then return false end
@@ -5548,7 +5555,7 @@ local function BuildSearchBar()
         if S <= 0 then S = 1 end
         SearchScale.Scale = S
         local W = Main.AbsoluteSize.X
-        local Pos = Main.AbsolutePosition
+        local Pos = Library.MainDragAbs or Main.AbsolutePosition
         SearchBar.Size = UDim2.fromOffset(W / S, SEARCH_H)
         local Off = Origin.AbsolutePosition
         --SearchBar.Position = UDim2.fromOffset(Pos.X - Off.X, Pos.Y - Off.Y - (SEARCH_H + SEARCH_GAP) * S)
@@ -5998,11 +6005,13 @@ end
     local WindowWidth = BASE_WINDOW_W
     local TabWideWidth = {}          -- [TabName] = chiều rộng cửa sổ khi mở tab đó
 
-    local function SetWindowWidth(W)
+    local UserWidth                  -- độ rộng người dùng tự kéo (nil = theo từng tab như cũ)
+    local function SetWindowWidth(W, Instant, Force)
+        if UserWidth and not Force then W = UserWidth end
         if W == WindowWidth then return end
         WindowWidth = W
         local D = W - BASE_WINDOW_W
-        local Time = 0.25
+        local Time = Instant and 0 or 0.25
 
         if not IsMinimized then
             Utility:Tween(Main, {Size = UDim2.new(0, W, Main.Size.Y.Scale, Main.Size.Y.Offset)}, Time)
@@ -6022,7 +6031,55 @@ end
 
 
 
+    -- ===== TAY NẮM ĐỔI KÍCH THƯỚC UI: góc = đổi scale (dài + rộng), thanh đáy = chỉ đổi chiều rộng =====
+    do
+        local CornerGrip = Utility:Create('TextButton', {
+            Name = 'UIResizeGrip', Parent = Main, Text = '', BackgroundTransparency = 1, AutoButtonColor = false,
+            AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -3, 1, -3), Size = UDim2.fromOffset(20, 20), ZIndex = 450
+        })
+        for _, Cfg in ipairs({ { 12, 8 }, { 8, 12 } }) do
+            Utility:Create('Frame', {
+                Name = 'UIResizeGripLine', Parent = CornerGrip, ZIndex = 451, AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromOffset(Cfg[1] + 1, Cfg[1] + 1), Size = UDim2.fromOffset(Cfg[2], 2), Rotation = -45,
+                BackgroundColor3 = Theme.SecondaryTextColor, BorderSizePixel = 0
+            })
+        end
+        local WidthBar = Utility:Create('TextButton', {
+            Name = 'UIWidthBar', Parent = Main, Text = '', AutoButtonColor = false,
+            AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -2), Size = UDim2.fromOffset(110, 6),
+            BackgroundColor3 = Theme.SecondaryTextColor, BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 450
+        }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 3) }) })
 
+        local Mode, P0, S0, W0, Pos0, UW0
+        local function IsClick(I) return I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch end
+        CornerGrip.InputBegan:Connect(function(Input)
+            if not IsClick(Input) or IsMinimized then return end
+            Mode, P0, S0, W0, Pos0 = 'scale', Input.Position, MainScale.Scale, math.max(Main.AbsoluteSize.X, 1), Main.Position
+        end)
+        WidthBar.InputBegan:Connect(function(Input)
+            if not IsClick(Input) or IsMinimized then return end
+            Mode, P0, UW0 = 'width', Input.Position, WindowWidth
+        end)
+        UserInputService.InputEnded:Connect(function(Input)
+            if IsClick(Input) then Mode = nil end
+        end)
+        UserInputService.InputChanged:Connect(function(Input)
+            if not Mode then return end
+            if Input.UserInputType ~= Enum.UserInputType.MouseMovement and Input.UserInputType ~= Enum.UserInputType.Touch then return end
+            if Mode == 'scale' then
+                local S1 = math.clamp(S0 * (W0 + (Input.Position.X - P0.X)) / W0, 0.3, 1.5)
+                MainScale.Scale = S1
+                local A = Main.AnchorPoint                         -- giữ góc trên-trái đứng yên khi scale
+                Main.Position = UDim2.new(
+                    Pos0.X.Scale, Pos0.X.Offset + A.X * Main.Size.X.Offset * (S1 - S0),
+                    Pos0.Y.Scale, Pos0.Y.Offset + A.Y * Main.Size.Y.Offset * (S1 - S0)
+                )
+            else
+                UserWidth = math.clamp(UW0 + (Input.Position.X - P0.X) / math.max(MainScale.Scale, 0.1), 500, 1400)
+                SetWindowWidth(UserWidth, true, true)
+            end
+        end)
+    end
 
 
 
@@ -11147,7 +11204,7 @@ end
             local FLOAT_MAX_H = 380              -- cao tối đa lúc mới kéo ra (dài hơn thì cuộn)
             local Home = IsFull and Tab or GroupCols[ColIndex].ColumnScaler
           --  local Float, FloatZ = nil, 5
-            local Float, FloatZ = nil, 100
+            local Float, FloatZ = nil, 400
 
             
 
