@@ -6041,43 +6041,22 @@ end
 
 
     do
-        -- local CornerGrip = Utility:Create('TextButton', {            -- nằm NGOÀI góc dưới phải của UI
-        --     Name = 'UIResizeGrip', Parent = Main, Text = '', BackgroundTransparency = 0.35, AutoButtonColor = false,
-        --     BackgroundColor3 = Theme.SecondaryElementColor,
-        --     AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(1, 2, 1, 2), Size = UDim2.fromOffset(24, 24), ZIndex = 450
-        -- }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }) })
-        -- for _, Cfg in ipairs({ { 13, 9 }, { 9, 13 } }) do
-        --     Utility:Create('Frame', {
-        --         Name = 'UIResizeGripLine', Parent = CornerGrip, ZIndex = 451, AnchorPoint = Vector2.new(0.5, 0.5),
-        --         Position = UDim2.fromOffset(Cfg[1] + 1, Cfg[1] + 1), Size = UDim2.fromOffset(Cfg[2], 2), Rotation = -45,
-        --         BackgroundColor3 = Theme.PrimaryTextColor, BorderSizePixel = 0
-        --     })
-        -- end
-        local CornerGrip = Utility:Create('TextButton', {
-    Name = 'UIResizeGrip',
-    Parent = Main,
-    Text = '',
-    BackgroundTransparency = 1,
-    AutoButtonColor = false,
-    AnchorPoint = Vector2.new(0, 0),
-    Position = UDim2.new(1, 1.2, 1, 5),
-    Size = UDim2.fromOffset(24, 24),
-    ZIndex = 450
-}, {
-    Utility:Create('ImageLabel', {
-        Name = 'ResizeGripIcon',
-        BackgroundTransparency = 1,
-        Size = UDim2.fromScale(1, 1),
-        Image = 'rbxassetid://13530555599',
-        ImageColor3 = Color3.fromRGB(255, 255, 255),
-        ScaleType = Enum.ScaleType.Fit,
-        ZIndex = 451,
-        Active = false
-    })
-})
+        local CornerGrip = Utility:Create('TextButton', {            -- nằm NGOÀI góc dưới phải của UI
+            Name = 'UIResizeGrip', Parent = Main, Text = '', BackgroundTransparency = 0.35, AutoButtonColor = false,
+            BackgroundColor3 = Theme.SecondaryElementColor,
+            AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(1, 0.5, 1, 0.5), Size = UDim2.fromOffset(24, 24), ZIndex = 450
+        }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }) })
+        for _, Cfg in ipairs({ { 13, 9 }, { 9, 13 } }) do
+            Utility:Create('Frame', {
+                Name = 'UIResizeGripLine', Parent = CornerGrip, ZIndex = 451, AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromOffset(Cfg[1] + 1, Cfg[1] + 1), Size = UDim2.fromOffset(Cfg[2], 2), Rotation = -45,
+                BackgroundColor3 = Theme.PrimaryTextColor, BorderSizePixel = 0
+            })
+        end
+    
         local HeightBar = Utility:Create('TextButton', {              -- nằm NGOÀI, ngay dưới đáy UI
             Name = 'UIHeightBar', Parent = Main, Text = '', AutoButtonColor = false,
-            AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 2), Size = UDim2.fromOffset(160, 8),
+            AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 2), Size = UDim2.fromOffset(260, 8),
             --[[BackgroundColor3 = Theme.SecondaryElementColor]] 
             BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.1, BorderSizePixel = 0, ZIndex = 450
         }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
