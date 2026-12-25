@@ -4722,7 +4722,7 @@ local function DropRect()
     local P, S = R.AbsolutePosition, R.AbsoluteSize
     local Right = math.max(P.X + S.X, Z.AbsolutePosition.X + Z.AbsoluteSize.X)      -- phủ hết bề ngang
     local Left = math.min(P.X, Z.AbsolutePosition.X)
-    local PX, PY = Library.DropPadX or 6, Library.DropPadY or 8          -- PX = thu vào từ mỗi bên
+    local PX, PY = Library.DropPadX or 7, Library.DropPadY or 10          -- PX = thu vào từ mỗi bên
     local MainF = Container:FindFirstChild('Main')
     if MainF then                                                          -- không bao giờ tràn ra ngoài cửa sổ hub
         Left = math.max(Left, MainF.AbsolutePosition.X)
@@ -5405,10 +5405,13 @@ local function BuildSearchBar()
 
     SearchBar = Utility:Create('Frame', {
         Name = 'SearchBar',
-        Parent = Container,
+        Parent = Main,
+
         BackgroundColor3 = Theme.BackgroundColor,
         BorderSizePixel = 0,
-        Size = UDim2.fromOffset(600, SEARCH_H),
+        Position = UDim2.new(0, 0, 0, -(SEARCH_H + SEARCH_GAP)),
+        Size = UDim2.new(1, 0, 0, SEARCH_H),
+
         Visible = false,
         ZIndex = 300
     }, {
@@ -5525,50 +5528,27 @@ local function BuildSearchBar()
 
     -- bám theo khung Main: cùng chiều rộng, nằm ngay phía trên, theo kéo thả và UI Scale
     --local Conn
-    -- khung mốc ở góc (0,0) của ScreenGui để bù phần lệch inset
-    local Origin = Utility:Create('Frame', {
-        Name = 'SearchOrigin',
-        Parent = Container,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Position = UDim2.fromOffset(0, 0),
-        Size = UDim2.fromOffset(1, 1)
-    })
-
-    -- frame mờ nối thanh search với UI
+    -- frame mờ nối thanh search với UI (cũng là con của Main nên đi theo UI và scale theo UI)
     local Bridge = Utility:Create('Frame', {
         Name = 'SearchBridge',
-        Parent = Container,
+        Parent = Main,
         BackgroundColor3 = Theme.BackgroundColor,
         BackgroundTransparency = BRIDGE_TRANSPARENCY,
         BorderSizePixel = 0,
         Visible = false,
-        ZIndex = 299
+        ZIndex = 299,
+        Position = UDim2.new(0, 0, 0, -SEARCH_GAP),
+        Size = UDim2.new(1, 0, 0, SEARCH_GAP)
     })
-
-    -- bám theo khung Main: cùng chiều rộng, nằm ngay phía trên, theo kéo thả và UI Scale
-    local Conn
-
-    Conn = RunService.RenderStepped:Connect(function()
-        if not SearchBar.Parent then Conn:Disconnect() return end
-        local S = MainScale.Scale
-        if S <= 0 then S = 1 end
-        SearchScale.Scale = S
-        local W = Main.AbsoluteSize.X
-        local Pos = Library.MainDragAbs or Main.AbsolutePosition
-        SearchBar.Size = UDim2.fromOffset(W / S, SEARCH_H)
-        local Off = Origin.AbsolutePosition
-        --SearchBar.Position = UDim2.fromOffset(Pos.X - Off.X, Pos.Y - Off.Y - (SEARCH_H + SEARCH_GAP) * S)
-        SearchBar.Position = UDim2.fromOffset(Pos.X - Off.X, Pos.Y - Off.Y - (SEARCH_H + SEARCH_GAP) * S)
-
-        -- frame nối: nằm giữa đáy thanh search và đỉnh UI, rộng bằng UI
-        Bridge.Position = UDim2.fromOffset(Pos.X - Off.X, Pos.Y - Off.Y - SEARCH_GAP * S)
-        Bridge.Size = UDim2.fromOffset(W, SEARCH_GAP * S)        
-        local Show = SearchVisible and Main.Visible and not IsMinimized and W > 50
-        SearchBar.Visible = Show
-        Bridge.Visible = Show and SEARCH_GAP > 0
-        if not Show then SearchResults.Visible = false end
-    end)
+    SearchScale.Scale = 1                 -- scale đã do Main lo
+    Main.ClipsDescendants = false         -- thanh search nằm phía trên Main nên Main không được cắt con
+    local function SyncSearchVisible()
+        SearchBar.Visible = SearchVisible
+        Bridge.Visible = SearchVisible and SEARCH_GAP > 0
+        if not SearchVisible then SearchResults.Visible = false end
+    end
+    Library.SyncSearchVisible = SyncSearchVisible
+    SyncSearchVisible()
 
     -- đổi theme thì đổi màu
     task.spawn(function()
@@ -5592,6 +5572,7 @@ end
 function Library:ShowSearchBar(State)
     BuildSearchBar()
     SearchVisible = State and true or false
+    if Library.SyncSearchVisible then Library.SyncSearchVisible() end
 end
 
 BuildSearchBar()
@@ -6004,7 +5985,7 @@ end
     local BASE_WINDOW_W = 600
     local WindowWidth = BASE_WINDOW_W
     local TabWideWidth = {}          -- [TabName] = chiều rộng cửa sổ khi mở tab đó
-
+    local WindowHeight = 375         -- chiều cao hiện tại của cửa sổ (kéo thanh đáy để đổi)
     local UserWidth                  -- độ rộng người dùng tự kéo (nil = theo từng tab như cũ)
     local function SetWindowWidth(W, Instant, Force)
         if UserWidth and not Force then W = UserWidth end
@@ -6016,22 +5997,46 @@ end
         if not IsMinimized then
             Utility:Tween(Main, {Size = UDim2.new(0, W, Main.Size.Y.Scale, Main.Size.Y.Offset)}, Time)
         end
-        FullSize = UDim2.new(0, W, 0, 375)
+        FullSize = UDim2.new(0, W, 0, WindowHeight)
 
-        Utility:Tween(Main.PromptHolder, {Size = UDim2.new(0, W, 0, 375)}, Time)
+        Utility:Tween(Main.PromptHolder, {Size = UDim2.new(0, W, 0, WindowHeight)}, Time)
         Utility:Tween(Main.Filler1, {Size = UDim2.new(0, 429 + D, 0, 9)}, Time)
         Utility:Tween(Main.Filler2, {Size = UDim2.new(0, 429 + D, 0, 11)}, Time)
-        Utility:Tween(Main.TabContainer, {Size = UDim2.new(0, 429 + D, 0, 355)}, Time)
+        Utility:Tween(Main.TabContainer, {Size = UDim2.new(0, 429 + D, 0, WindowHeight - 20)}, Time)
         for _, TabFrame in ipairs(Main.TabContainer.TabsFolder:GetChildren()) do
             if TabFrame:IsA('ScrollingFrame') then
-                Utility:Tween(TabFrame, {Size = UDim2.new(0, 428 + D, 0, 365)}, Time)
+                Utility:Tween(TabFrame, {Size = UDim2.new(0, 428 + D, 0, WindowHeight - 10)}, Time)
             end
         end
     end
 
 
 
-    -- ===== TAY NẮM ĐỔI KÍCH THƯỚC UI: góc = đổi scale (dài + rộng), thanh đáy = chỉ đổi chiều rộng =====
+    -- ===== ĐỔI CHIỀU CAO UI (thanh đáy) =====
+    local function SetWindowHeight(H)
+        WindowHeight = H
+        local D = H - 375
+        local DW = WindowWidth - BASE_WINDOW_W
+        Main.Size = UDim2.new(0, Main.Size.X.Offset, 0, H)
+        FullSize = UDim2.new(0, WindowWidth, 0, H)
+        pcall(function()
+            Main.PromptHolder.Size = UDim2.new(0, WindowWidth, 0, H)
+            Main.TabContainer.Size = UDim2.new(0, 429 + DW, 0, H - 20)
+            Main.Filler2.Position = UDim2.new(0, 170, 0, 364 + D)
+            local Sb = Main.Sidebar
+            Sb.Size = UDim2.new(0, 170, 0, H)
+            Sb.Filler3.Position = UDim2.new(0, 0, 0, 368 + D)
+            Sb.SidebarLine1.Size = UDim2.new(0, 1, 0, H)
+            Sb.TabButtonHolder.Size = UDim2.new(0, 170, 0, 272 + D)
+            Sb.SidebarFooter.Position = UDim2.new(0, 0, 0, 327 + D)
+        end)
+        for _, TabFrame in ipairs(Main.TabContainer.TabsFolder:GetChildren()) do
+            if TabFrame:IsA('ScrollingFrame') then
+                TabFrame.Size = UDim2.new(0, 428 + DW, 0, H - 10)
+            end
+        end
+    end
+
     do
         local CornerGrip = Utility:Create('TextButton', {
             Name = 'UIResizeGrip', Parent = Main, Text = '', BackgroundTransparency = 1, AutoButtonColor = false,
@@ -6044,21 +6049,21 @@ end
                 BackgroundColor3 = Theme.SecondaryTextColor, BorderSizePixel = 0
             })
         end
-        local WidthBar = Utility:Create('TextButton', {
-            Name = 'UIWidthBar', Parent = Main, Text = '', AutoButtonColor = false,
+        local HeightBar = Utility:Create('TextButton', {
+            Name = 'UIHeightBar', Parent = Main, Text = '', AutoButtonColor = false,
             AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -2), Size = UDim2.fromOffset(110, 6),
             BackgroundColor3 = Theme.SecondaryTextColor, BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 450
         }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 3) }) })
 
-        local Mode, P0, S0, W0, Pos0, UW0
+        local Mode, P0, S0, W0, H0, Pos0
         local function IsClick(I) return I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch end
-        CornerGrip.InputBegan:Connect(function(Input)
+        CornerGrip.InputBegan:Connect(function(Input)           -- góc: đổi scale (dài + rộng cùng lúc)
             if not IsClick(Input) or IsMinimized then return end
             Mode, P0, S0, W0, Pos0 = 'scale', Input.Position, MainScale.Scale, math.max(Main.AbsoluteSize.X, 1), Main.Position
         end)
-        WidthBar.InputBegan:Connect(function(Input)
+        HeightBar.InputBegan:Connect(function(Input)            -- thanh đáy: chỉ đổi chiều dài (cao)
             if not IsClick(Input) or IsMinimized then return end
-            Mode, P0, UW0 = 'width', Input.Position, WindowWidth
+            Mode, P0, H0 = 'height', Input.Position, WindowHeight
         end)
         UserInputService.InputEnded:Connect(function(Input)
             if IsClick(Input) then Mode = nil end
@@ -6075,8 +6080,7 @@ end
                     Pos0.Y.Scale, Pos0.Y.Offset + A.Y * Main.Size.Y.Offset * (S1 - S0)
                 )
             else
-                UserWidth = math.clamp(UW0 + (Input.Position.X - P0.X) / math.max(MainScale.Scale, 0.1), 500, 1400)
-                SetWindowWidth(UserWidth, true, true)
+                SetWindowHeight(math.clamp(H0 + (Input.Position.Y - P0.Y) / math.max(MainScale.Scale, 0.1), 300, 900))
             end
         end)
     end
@@ -6098,7 +6102,7 @@ end
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             BackgroundColor3 = Theme.BackgroundColor,
             BackgroundTransparency = 1,
-            Size = UDim2.new(0, 428 + (WindowWidth - BASE_WINDOW_W), 0, 365),
+            Size = UDim2.new(0, 428 + (WindowWidth - BASE_WINDOW_W), 0, WindowHeight - 10),
             BorderSizePixel = 0,
             ScrollBarImageColor3 = Theme.ScrollBarColor,
             ScrollBarThickness = 3
