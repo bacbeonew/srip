@@ -4186,7 +4186,7 @@ local MinimizeButton = Utility:Create('TextButton', {
         local Sc = Main:FindFirstChild('MainScale')
         local S = (Sc and Sc.Scale > 0) and Sc.Scale or 1
         local ContentSize = TabButtonHolderListLayout.AbsoluteContentSize.Y / S
-        TabButtonHolder.CanvasSize = UDim2.new(0, 170, 0, ContentSize + 6)
+        TabButtonHolder.CanvasSize = UDim2.new(0, 0, 0, ContentSize + 6)     -- rộng bằng vùng nhìn thấy (170 hoặc 48)
     end
 
     -- layout tính xong mới cập nhật, không bị lệch 1 tab
@@ -6187,7 +6187,18 @@ end
                 BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.05
             }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
         end
-        local Corner = Handle('UIResizeGrip', Vector2.new(0, 0), UDim2.new(1, 0.5, 1, 0.5), UDim2.fromOffset(24, 24))
+        local Dock = Utility:Create('Frame', {                       -- "tai" dính vào góc dưới phải của UI
+            Name = 'UIResizeDock', Parent = Main, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 1, -1),
+            Size = UDim2.fromOffset(64, 31), BackgroundColor3 = Theme.BackgroundColor, BorderSizePixel = 0, ZIndex = 449
+        }, {
+            Utility:Create('UICorner', { CornerRadius = UDim.new(0, 6) }),
+            Utility:Create('Frame', {                                -- che 2 góc trên để mép trên phẳng, liền với UI
+                Name = 'UIResizeDockTop', Size = UDim2.new(1, 0, 0, 10), BackgroundColor3 = Theme.BackgroundColor,
+                BorderSizePixel = 0, ZIndex = 449
+            })
+        })
+        local Corner = Handle('UIResizeGrip', Vector2.new(0, 0.5), UDim2.new(0, 6, 0.5, 2), UDim2.fromOffset(24, 24))
+        Corner.Parent = Dock
         Corner.BackgroundColor3 = Theme.SecondaryElementColor
         for _, V in ipairs({ { 13, 9 }, { 9, 13 } }) do
             Utility:Create('Frame', {
@@ -6200,8 +6211,8 @@ end
         local WidthBar = Handle('UIWidthBar', Vector2.new(0, 0.5), UDim2.new(1, 2, 0.5, 0), UDim2.new(0, 6, 0.5, 0))
 
         local Reset = Utility:Create('ImageButton', {
-            Name = 'UIResetSize', Parent = Main, BackgroundTransparency = 1, ZIndex = 450,
-            Position = UDim2.new(1, 28, 1, 0.5), Size = UDim2.fromOffset(24, 24),
+            Name = 'UIResetSize', Parent = Dock, BackgroundTransparency = 1, ZIndex = 450,
+            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 2), Size = UDim2.fromOffset(24, 24),
             Image = 'rbxassetid://135151305519903', ScaleType = Enum.ScaleType.Fit
         })
         Reset.MouseButton1Click:Connect(function()
