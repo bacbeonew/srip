@@ -4722,7 +4722,7 @@ local function DropRect()
     local P, S = R.AbsolutePosition, R.AbsoluteSize
     local Right = math.max(P.X + S.X, Z.AbsolutePosition.X + Z.AbsoluteSize.X)      -- phủ hết bề ngang
     local Left = math.min(P.X, Z.AbsolutePosition.X)
-    local PX, PY = Library.DropPadX or 8, Library.DropPadY or 14          -- PX = thu vào từ mỗi bên
+    local PX, PY = Library.DropPadX or 4, Library.DropPadY or 10          -- PX = thu vào từ mỗi bên
     local MainF = Container:FindFirstChild('Main')
     if MainF then                                                          -- không bao giờ tràn ra ngoài cửa sổ hub
         Left = math.max(Left, MainF.AbsolutePosition.X)
@@ -5297,7 +5297,7 @@ local function GoToResult(E)
         task.wait(0.1)
         local TabFrame = Container.Main.TabContainer.TabsFolder:FindFirstChild(E.Tab)
         if TabFrame and E.Frame.Parent then
-            local S = MainScale.Scale
+            local S = MainScale.Scale * (TabFrame:GetAttribute('FitK') or 1)
             if S <= 0 then S = 1 end
             local Y = (E.Frame.AbsolutePosition.Y - TabFrame.AbsolutePosition.Y) / S + TabFrame.CanvasPosition.Y
             TabFrame.CanvasPosition = Vector2.new(0, math.max(Y - 10, 0))
@@ -5982,121 +5982,271 @@ end
     end
 
 
+    -- local BASE_WINDOW_W = 600
+    -- local WindowWidth = BASE_WINDOW_W
+    -- local TabWideWidth = {}          -- [TabName] = chiều rộng cửa sổ khi mở tab đó
+    -- local WindowHeight = 375         -- chiều cao hiện tại của cửa sổ (kéo thanh đáy để đổi)
+    -- local UserWidth                  -- độ rộng người dùng tự kéo (nil = theo từng tab như cũ)
+    -- local function SetWindowWidth(W, Instant, Force)
+    --     if UserWidth and not Force then W = UserWidth end
+    --     if W == WindowWidth then return end
+    --     WindowWidth = W
+    --     local D = W - BASE_WINDOW_W
+    --     local Time = Instant and 0 or 0.25
+
+    --     if not IsMinimized then
+    --         Utility:Tween(Main, {Size = UDim2.new(0, W, Main.Size.Y.Scale, Main.Size.Y.Offset)}, Time)
+    --     end
+    --     FullSize = UDim2.new(0, W, 0, WindowHeight)
+
+    --     Utility:Tween(Main.PromptHolder, {Size = UDim2.new(0, W, 0, WindowHeight)}, Time)
+    --     Utility:Tween(Main.Filler1, {Size = UDim2.new(0, 429 + D, 0, 9)}, Time)
+    --     Utility:Tween(Main.Filler2, {Size = UDim2.new(0, 429 + D, 0, 11)}, Time)
+    --     Utility:Tween(Main.TabContainer, {Size = UDim2.new(0, 429 + D, 0, WindowHeight - 20)}, Time)
+    --     for _, TabFrame in ipairs(Main.TabContainer.TabsFolder:GetChildren()) do
+    --         if TabFrame:IsA('ScrollingFrame') then
+    --             Utility:Tween(TabFrame, {Size = UDim2.new(0, 428 + D, 0, WindowHeight - 10)}, Time)
+    --         end
+    --     end
+    -- end
+
+
+
+    -- -- ===== ĐỔI CHIỀU CAO UI (thanh đáy) =====
+    -- local function SetWindowHeight(H)
+    --     WindowHeight = H
+    --     local D = H - 375
+    --     local DW = WindowWidth - BASE_WINDOW_W
+    --     Main.Size = UDim2.new(0, Main.Size.X.Offset, 0, H)
+    --     FullSize = UDim2.new(0, WindowWidth, 0, H)
+    --     pcall(function()
+    --         Main.PromptHolder.Size = UDim2.new(0, WindowWidth, 0, H)
+    --         Main.TabContainer.Size = UDim2.new(0, 429 + DW, 0, H - 20)
+    --         Main.Filler2.Position = UDim2.new(0, 170, 0, 364 + D)
+    --         local Sb = Main.Sidebar
+    --         Sb.Size = UDim2.new(0, 170, 0, H)
+    --         Sb.Filler3.Position = UDim2.new(0, 0, 0, 368 + D)
+    --         Sb.SidebarLine1.Size = UDim2.new(0, 1, 0, H)
+    --         Sb.TabButtonHolder.Size = UDim2.new(0, 170, 0, 272 + D)
+    --         Sb.SidebarFooter.Position = UDim2.new(0, 0, 0, 327 + D)
+    --     end)
+    --     for _, TabFrame in ipairs(Main.TabContainer.TabsFolder:GetChildren()) do
+    --         if TabFrame:IsA('ScrollingFrame') then
+    --             TabFrame.Size = UDim2.new(0, 428 + DW, 0, H - 10)
+    --         end
+    --     end
+    -- end
+
+
+
+
+    -- do
+    --     local CornerGrip = Utility:Create('TextButton', {            -- nằm NGOÀI góc dưới phải của UI
+    --         Name = 'UIResizeGrip', Parent = Main, Text = '', BackgroundTransparency = 0.35, AutoButtonColor = false,
+    --         BackgroundColor3 = Theme.SecondaryElementColor,
+    --         AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(1, 0.5, 1, 0.5), Size = UDim2.fromOffset(24, 24), ZIndex = 450
+    --     }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }) })
+    --     for _, Cfg in ipairs({ { 13, 9 }, { 9, 13 } }) do
+    --         Utility:Create('Frame', {
+    --             Name = 'UIResizeGripLine', Parent = CornerGrip, ZIndex = 451, AnchorPoint = Vector2.new(0.5, 0.5),
+    --             Position = UDim2.fromOffset(Cfg[1] + 1, Cfg[1] + 1), Size = UDim2.fromOffset(Cfg[2], 2), Rotation = -45,
+    --             BackgroundColor3 = Theme.PrimaryTextColor, BorderSizePixel = 0
+    --         })
+    --     end
+    
+    --     local HeightBar = Utility:Create('TextButton', {              -- nằm NGOÀI, ngay dưới đáy UI
+    --         Name = 'UIHeightBar', Parent = Main, Text = '', AutoButtonColor = false,
+    --         AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 2), Size = UDim2.fromOffset(300, 6),
+    --         --[[BackgroundColor3 = Theme.SecondaryElementColor]] 
+    --         BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.05, BorderSizePixel = 0, ZIndex = 450
+    --     }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
+
+    --     local Mode, P0, S0, W0, H0, Pos0
+    --     local function IsClick(I) return I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch end
+    --     CornerGrip.InputBegan:Connect(function(Input)           -- góc: đổi scale, giữ góc trên-trái
+    --         if not IsClick(Input) or IsMinimized then return end
+    --         Mode, P0, S0, W0, Pos0 = 'scale', Input.Position, MainScale.Scale, math.max(Main.AbsoluteSize.X, 1), Main.Position
+    --     end)
+    --     HeightBar.InputBegan:Connect(function(Input)            -- thanh dưới: chỉ đổi chiều dài, đáy đi theo chuột
+    --         if not IsClick(Input) or IsMinimized then return end
+    --         Mode, P0, H0, Pos0 = 'height', Input.Position, WindowHeight, Main.Position
+    --     end)
+    --     UserInputService.InputEnded:Connect(function(Input)
+    --         if IsClick(Input) then Mode = nil end
+    --     end)
+    --     UserInputService.InputChanged:Connect(function(Input)
+    --         if not Mode then return end
+    --         if Input.UserInputType ~= Enum.UserInputType.MouseMovement and Input.UserInputType ~= Enum.UserInputType.Touch then return end
+    --         local A = Main.AnchorPoint                          -- Main neo ở giữa (0.5, 0.5) nên phải bù vị trí
+    --         if Mode == 'scale' then
+    --             local S1 = math.clamp(S0 * (W0 + (Input.Position.X - P0.X)) / W0, 0.3, 1.5)
+    --             MainScale.Scale = S1
+    --             Main.Position = UDim2.new(
+    --                 Pos0.X.Scale, Pos0.X.Offset + A.X * Main.Size.X.Offset * (S1 - S0),
+    --                 Pos0.Y.Scale, Pos0.Y.Offset + A.Y * Main.Size.Y.Offset * (S1 - S0)
+    --             )
+    --         else
+    --             local H1 = math.clamp(H0 + (Input.Position.Y - P0.Y) / math.max(MainScale.Scale, 0.1), 300, 900)
+    --             SetWindowHeight(H1)
+    --             Main.Position = UDim2.new(
+    --                 Pos0.X.Scale, Pos0.X.Offset,
+    --                 Pos0.Y.Scale, Pos0.Y.Offset + A.Y * (H1 - H0) * MainScale.Scale
+    --             )
+    --         end
+    --     end)
+    -- end
+
     local BASE_WINDOW_W = 600
     local WindowWidth = BASE_WINDOW_W
-    local TabWideWidth = {}          -- [TabName] = chiều rộng cửa sổ khi mở tab đó
-    local WindowHeight = 375         -- chiều cao hiện tại của cửa sổ (kéo thanh đáy để đổi)
-    local UserWidth                  -- độ rộng người dùng tự kéo (nil = theo từng tab như cũ)
-    local function SetWindowWidth(W, Instant, Force)
-        if UserWidth and not Force then W = UserWidth end
-        if W == WindowWidth then return end
+    local TabWideWidth = {}
+    local WindowHeight = 375
+    local CurBase, UserDW = BASE_WINDOW_W, 0      -- rộng gốc của tab + phần người dùng kéo thêm
+
+    function Library:FitK(o)
+        local F = o and o:FindFirstAncestorWhichIsA('ScrollingFrame')
+        return F and F:GetAttribute('FitK') or 1
+    end
+
+    local function Layout(Time)
+        local H, D = WindowHeight, WindowHeight - 375
+        local W = math.max(360, CurBase + UserDW)
         WindowWidth = W
-        local D = W - BASE_WINDOW_W
-        local Time = Instant and 0 or 0.25
-
+        local Narrow = W < 520                    -- hẹp hơn số này thì sidebar chỉ còn icon
+        local SW = Narrow and 48 or 170
+        FullSize = UDim2.new(0, W, 0, H)
         if not IsMinimized then
-            Utility:Tween(Main, {Size = UDim2.new(0, W, Main.Size.Y.Scale, Main.Size.Y.Offset)}, Time)
+            if Time then Utility:Tween(Main, {Size = FullSize}, Time) else Main.Size = FullSize end
         end
-        FullSize = UDim2.new(0, W, 0, WindowHeight)
+        Main.PromptHolder.Size = FullSize
 
-        Utility:Tween(Main.PromptHolder, {Size = UDim2.new(0, W, 0, WindowHeight)}, Time)
-        Utility:Tween(Main.Filler1, {Size = UDim2.new(0, 429 + D, 0, 9)}, Time)
-        Utility:Tween(Main.Filler2, {Size = UDim2.new(0, 429 + D, 0, 11)}, Time)
-        Utility:Tween(Main.TabContainer, {Size = UDim2.new(0, 429 + D, 0, WindowHeight - 20)}, Time)
-        for _, TabFrame in ipairs(Main.TabContainer.TabsFolder:GetChildren()) do
-            if TabFrame:IsA('ScrollingFrame') then
-                Utility:Tween(TabFrame, {Size = UDim2.new(0, 428 + D, 0, WindowHeight - 10)}, Time)
+        local Sb = Main.Sidebar
+        Sb.Size = UDim2.new(0, SW, 0, H)
+        Sb.NamesBehind.Size = UDim2.new(0, SW - 1, 0, 55)
+        Sb.Filler3.Position = UDim2.new(0, 0, 0, H - 7)
+        Sb.Filler3.Size = UDim2.new(0, SW, 0, 7)
+        Sb.SidebarLine1.Position = UDim2.new(0, SW, 0, 0)
+        Sb.SidebarLine1.Size = UDim2.new(0, 1, 0, H)
+        Sb.SidebarLine2.Size = UDim2.new(0, SW, 0, 1)
+        Sb.HubNameText.Visible = not Narrow
+        Sb.GameNameText.Visible = not Narrow
+
+        local List = Sb.TabButtonHolder
+        List.ScrollingDirection = Enum.ScrollingDirection.Y
+        List.Size = UDim2.new(0, SW, 0, 272 + D)
+        for _, Row in ipairs(List:GetChildren()) do
+            if Row:IsA('Frame') then
+                Row.Size = UDim2.new(0, SW, 0, 30)
+                for _, C in ipairs(Row:GetChildren()) do
+                    if C:IsA('TextButton') then C.Size = UDim2.new(0, SW, 0, 30)
+                    elseif C:IsA('ImageLabel') then C.Position = UDim2.new(0, Narrow and 14 or 10, 0, 5)
+                    elseif C:IsA('TextLabel') then C.Visible = not Narrow end
+                end
+            end
+        end
+
+        local Foot = Sb.SidebarFooter
+        Foot.Position = UDim2.new(0, 0, 0, 327 + D)
+        Foot.Size = UDim2.new(0, SW, 0, 48)
+        Foot.FooterLine.Size = UDim2.new(0, SW, 0, 1)
+        Foot.FooterUserName.Visible = not Narrow
+        Foot.FooterUserTag.Visible = not Narrow
+        Foot.FooterAvatar.Visible = not Narrow
+        local Drag = Foot:FindFirstChild('FloatingDragButton')
+        if Drag then Drag.Position = UDim2.new(0, Narrow and 6 or 8, 0, 6) end
+
+        local CW = W - SW - 1
+        Main.Filler1.Position = UDim2.new(0, SW, 0, 0)
+        Main.Filler1.Size = UDim2.new(0, CW, 0, 9)
+        Main.Filler2.Position = UDim2.new(0, SW, 0, H - 11)
+        Main.Filler2.Size = UDim2.new(0, CW, 0, 11)
+        Main.TabContainer.Position = UDim2.new(0, SW + 1, 0, 9)
+        Main.TabContainer.Size = UDim2.new(0, CW, 0, H - 20)
+
+        for _, F in ipairs(Main.TabContainer.TabsFolder:GetChildren()) do
+            if F:IsA('ScrollingFrame') then
+                local Wide = TabWideWidth[F.Name] ~= nil
+                local K = math.clamp((CW - 1) / (Wide and 668 or 428), 0.4, Wide and 1.5 or 1)
+                local Sc = F:FindFirstChild('FitScale') or Utility:Create('UIScale', { Name = 'FitScale', Parent = F })
+                F:SetAttribute('FitK', K)
+                Sc.Scale = K
+                F.Size = UDim2.new(0, (CW - 1) / K, 0, (H - 10) / K)
             end
         end
     end
 
-
-
-    -- ===== ĐỔI CHIỀU CAO UI (thanh đáy) =====
-    local function SetWindowHeight(H)
-        WindowHeight = H
-        local D = H - 375
-        local DW = WindowWidth - BASE_WINDOW_W
-        Main.Size = UDim2.new(0, Main.Size.X.Offset, 0, H)
-        FullSize = UDim2.new(0, WindowWidth, 0, H)
-        pcall(function()
-            Main.PromptHolder.Size = UDim2.new(0, WindowWidth, 0, H)
-            Main.TabContainer.Size = UDim2.new(0, 429 + DW, 0, H - 20)
-            Main.Filler2.Position = UDim2.new(0, 170, 0, 364 + D)
-            local Sb = Main.Sidebar
-            Sb.Size = UDim2.new(0, 170, 0, H)
-            Sb.Filler3.Position = UDim2.new(0, 0, 0, 368 + D)
-            Sb.SidebarLine1.Size = UDim2.new(0, 1, 0, H)
-            Sb.TabButtonHolder.Size = UDim2.new(0, 170, 0, 272 + D)
-            Sb.SidebarFooter.Position = UDim2.new(0, 0, 0, 327 + D)
-        end)
-        for _, TabFrame in ipairs(Main.TabContainer.TabsFolder:GetChildren()) do
-            if TabFrame:IsA('ScrollingFrame') then
-                TabFrame.Size = UDim2.new(0, 428 + DW, 0, H - 10)
-            end
-        end
+    local function SetWindowWidth(Base)
+        CurBase = Base
+        Layout(0.25)
     end
-
-
-
 
     do
-        local CornerGrip = Utility:Create('TextButton', {            -- nằm NGOÀI góc dưới phải của UI
-            Name = 'UIResizeGrip', Parent = Main, Text = '', BackgroundTransparency = 0.35, AutoButtonColor = false,
-            BackgroundColor3 = Theme.SecondaryElementColor,
-            AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(1, 0.5, 1, 0.5), Size = UDim2.fromOffset(24, 24), ZIndex = 450
-        }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }) })
-        for _, Cfg in ipairs({ { 13, 9 }, { 9, 13 } }) do
+        local function Handle(Name, Anchor, Pos, Size)
+            return Utility:Create('TextButton', {
+                Name = Name, Parent = Main, Text = '', AutoButtonColor = false, BorderSizePixel = 0,
+                AnchorPoint = Anchor, Position = Pos, Size = Size, ZIndex = 450,
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.05
+            }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
+        end
+        local Corner = Handle('UIResizeGrip', Vector2.new(0, 0), UDim2.new(1, 0.5, 1, 0.5), UDim2.fromOffset(24, 24))
+        Corner.BackgroundColor3 = Theme.SecondaryElementColor
+        for _, V in ipairs({ { 13, 9 }, { 9, 13 } }) do
             Utility:Create('Frame', {
-                Name = 'UIResizeGripLine', Parent = CornerGrip, ZIndex = 451, AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromOffset(Cfg[1] + 1, Cfg[1] + 1), Size = UDim2.fromOffset(Cfg[2], 2), Rotation = -45,
+                Name = 'UIResizeGripLine', Parent = Corner, ZIndex = 451, AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromOffset(V[1] + 1, V[1] + 1), Size = UDim2.fromOffset(V[2], 2), Rotation = -45,
                 BackgroundColor3 = Theme.PrimaryTextColor, BorderSizePixel = 0
             })
         end
-    
-        local HeightBar = Utility:Create('TextButton', {              -- nằm NGOÀI, ngay dưới đáy UI
-            Name = 'UIHeightBar', Parent = Main, Text = '', AutoButtonColor = false,
-            AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 2), Size = UDim2.fromOffset(260, 8),
-            --[[BackgroundColor3 = Theme.SecondaryElementColor]] 
-            BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.1, BorderSizePixel = 0, ZIndex = 450
-        }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
+        local HeightBar = Handle('UIHeightBar', Vector2.new(0.5, 0), UDim2.new(0.5, 0, 1, 2), UDim2.new(0.5, 0, 0, 6))
+        local WidthBar = Handle('UIWidthBar', Vector2.new(0, 0.5), UDim2.new(1, 2, 0.5, 0), UDim2.new(0, 6, 0.5, 0))
 
-        local Mode, P0, S0, W0, H0, Pos0
+        local Reset = Utility:Create('ImageButton', {
+            Name = 'UIResetSize', Parent = Main, BackgroundTransparency = 1, ZIndex = 450,
+            Position = UDim2.new(1, 28, 1, 0.5), Size = UDim2.fromOffset(24, 24),
+            Image = 'rbxassetid://135151305519903', ScaleType = Enum.ScaleType.Fit
+        })
+        Reset.MouseButton1Click:Connect(function()
+            MainScale.Scale = 1
+            WindowHeight, UserDW = 375, 0
+            Layout()
+        end)
+
+        local Mode, P0, S0, W0, H0, DW0, Pos0
         local function IsClick(I) return I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch end
-        CornerGrip.InputBegan:Connect(function(Input)           -- góc: đổi scale, giữ góc trên-trái
-            if not IsClick(Input) or IsMinimized then return end
-            Mode, P0, S0, W0, Pos0 = 'scale', Input.Position, MainScale.Scale, math.max(Main.AbsoluteSize.X, 1), Main.Position
+        local function Bind(Btn, M)
+            Btn.InputBegan:Connect(function(I)
+                if not IsClick(I) or IsMinimized then return end
+                Mode, P0, Pos0 = M, I.Position, Main.Position
+                S0, W0, H0, DW0 = MainScale.Scale, WindowWidth, WindowHeight, WindowWidth - CurBase
+            end)
+        end
+        Bind(Corner, 'scale') Bind(HeightBar, 'height') Bind(WidthBar, 'width')
+
+        UserInputService.InputEnded:Connect(function(I)
+            if IsClick(I) then Mode = nil end
         end)
-        HeightBar.InputBegan:Connect(function(Input)            -- thanh dưới: chỉ đổi chiều dài, đáy đi theo chuột
-            if not IsClick(Input) or IsMinimized then return end
-            Mode, P0, H0, Pos0 = 'height', Input.Position, WindowHeight, Main.Position
-        end)
-        UserInputService.InputEnded:Connect(function(Input)
-            if IsClick(Input) then Mode = nil end
-        end)
-        UserInputService.InputChanged:Connect(function(Input)
+        UserInputService.InputChanged:Connect(function(I)
             if not Mode then return end
-            if Input.UserInputType ~= Enum.UserInputType.MouseMovement and Input.UserInputType ~= Enum.UserInputType.Touch then return end
-            local A = Main.AnchorPoint                          -- Main neo ở giữa (0.5, 0.5) nên phải bù vị trí
+            if I.UserInputType ~= Enum.UserInputType.MouseMovement and I.UserInputType ~= Enum.UserInputType.Touch then return end
+            local A, D = Main.AnchorPoint, I.Position - P0
+            local S = math.max(MainScale.Scale, 0.1)
+            local DX, DY = 0, 0          -- bù vị trí để góc trên trái đứng yên
             if Mode == 'scale' then
-                local S1 = math.clamp(S0 * (W0 + (Input.Position.X - P0.X)) / W0, 0.3, 1.5)
+                local VW = math.max(W0 * S0, 1)
+                local S1 = math.clamp(S0 * (VW + D.X) / VW, 0.3, 1.5)
                 MainScale.Scale = S1
-                Main.Position = UDim2.new(
-                    Pos0.X.Scale, Pos0.X.Offset + A.X * Main.Size.X.Offset * (S1 - S0),
-                    Pos0.Y.Scale, Pos0.Y.Offset + A.Y * Main.Size.Y.Offset * (S1 - S0)
-                )
+                DX, DY = A.X * W0 * (S1 - S0), A.Y * H0 * (S1 - S0)
+            elseif Mode == 'height' then
+                WindowHeight = math.clamp(H0 + D.Y / S, 300, 900)
+                Layout()
+                DY = A.Y * (WindowHeight - H0) * S
             else
-                local H1 = math.clamp(H0 + (Input.Position.Y - P0.Y) / math.max(MainScale.Scale, 0.1), 300, 900)
-                SetWindowHeight(H1)
-                Main.Position = UDim2.new(
-                    Pos0.X.Scale, Pos0.X.Offset,
-                    Pos0.Y.Scale, Pos0.Y.Offset + A.Y * (H1 - H0) * MainScale.Scale
-                )
+                UserDW = math.clamp(DW0 + D.X / S, 360 - CurBase, 1100 - CurBase)
+                Layout()
+                DX = A.X * (WindowWidth - W0) * S
             end
+            Main.Position = UDim2.new(Pos0.X.Scale, Pos0.X.Offset + DX, Pos0.Y.Scale, Pos0.Y.Offset + DY)
         end)
     end
-
-
 
 
     local Tabs = {}
@@ -6347,7 +6497,7 @@ local function UpdateSectionSize()
     if not Layout then return end
     local C = Layout.AbsoluteContentSize
     local CS = Holder:GetAttribute('ContentScale') or 1
-    local S = Holder:GetAttribute('Detached') and CS or (MainScale.Scale * CS)
+    local S = Holder:GetAttribute('Detached') and CS or (MainScale.Scale * CS * Library:FitK(Section))
     if S <= 0 then S = 1 end
     Section.Size = UDim2.new(0, C.X / S, 0, C.Y / S)
 end
@@ -6367,7 +6517,7 @@ local function AutoScrollIntoView(Target)
         if not Target or not Target.Parent then return end
         if not Tab or not Tab.Parent then return end
 
-        local Scale = MainScale.Scale
+        local Scale = MainScale.Scale * (Tab:GetAttribute('FitK') or 1)
         if Scale <= 0 then Scale = 1 end
 
         local ViewBottom = Tab.AbsolutePosition.Y + Tab.AbsoluteSize.Y
@@ -10675,7 +10825,7 @@ end)
 
         local function SyncGroupRow()
             if not (GroupRow and GroupRow.Parent) then return end
-            local S = MainScale.Scale
+            local S = MainScale.Scale * Library:FitK(GroupRow)
             if S <= 0 then S = 1 end
             local MaxH = 0
             for _, Col in ipairs(GroupCols) do
@@ -11156,7 +11306,7 @@ GroupRow = Utility:Create('Frame', {
 
 local function SyncGroup()
     local CS = Group:GetAttribute('ContentScale') or GS
-    local S = Group:GetAttribute('Detached') and CS or (MainScale.Scale * CS)
+    local S = Group:GetAttribute('Detached') and CS or (MainScale.Scale * CS * Library:FitK(Group))
     if S <= 0 then S = 1 end
     Group.Size = UDim2.new(0, GW, 0, GroupLayout.AbsoluteContentSize.Y / S + GROUP_PAD * 2)
 end
@@ -11512,15 +11662,17 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
             UserInputService.InputChanged:Connect(function(Input)
                 if Input.UserInputType ~= Enum.UserInputType.MouseMovement
                 and Input.UserInputType ~= Enum.UserInputType.Touch then return end
-                if Resizing and Float then
-                    local D = Input.Position - RS0
-                    Zoom = RZ0 + D.X / math.max(FW, 1)                                  -- kéo ngang = đổi scale
-                    FH = math.clamp(RH0 + D.Y / math.max(RZ0, 0.1), 120, 900)            -- kéo dọc = chiều cao
-                    Float.Size = UDim2.fromOffset(FW, FH)
-                    ApplyZoom()
-                    Library:PushFloats(Float)
-                    return
-                end
+if Resizing and Float then
+    local D = Input.Position - RS0
+    local VW0 = math.max(FW * RZ0, 1)
+    Zoom = math.clamp(RZ0 * (VW0 + D.X) / VW0, 0.5, 1.5)    -- ngang: đổi bề rộng
+    local VH = math.clamp(RH0 * RZ0 + D.Y, 100, 800)        -- dọc: chiều cao thật trên màn hình
+    FH = VH / Zoom                                          -- bù scale để kéo ngang không đổi chiều cao
+    Float.Size = UDim2.fromOffset(FW, FH)
+    ApplyZoom()
+    Library:PushFloats(Float)
+    return
+end
                 if not Down then return end
                 local D = Input.Position - StartIn
                 if not Float then
