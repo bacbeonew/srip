@@ -6101,6 +6101,7 @@ end
     local TabWideWidth = {}
     local WindowHeight = 375
     local CurBase, UserDW = BASE_WINDOW_W, 0      -- rộng gốc của tab + phần người dùng kéo thêm
+    local NarrowPref = false
 
     function Library:FitK(o)
         local F = o and o:FindFirstAncestorWhichIsA('ScrollingFrame')
@@ -6111,7 +6112,7 @@ end
         local H, D = WindowHeight, WindowHeight - 375
         local W = math.max(360, CurBase + UserDW)
         WindowWidth = W
-        local Narrow = W < 520                    -- hẹp hơn số này thì sidebar chỉ còn icon
+        local Narrow = W < 520 or NarrowPref                  -- hẹp hơn số này thì sidebar chỉ còn icon
         local SW = Narrow and 48 or 170
         FullSize = UDim2.new(0, W, 0, H)
         if not IsMinimized then
@@ -6189,7 +6190,7 @@ end
         end
         local Dock = Utility:Create('Frame', {                       -- "tai" dính vào góc dưới phải của UI
             Name = 'UIResizeDock', Parent = Main, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 1, -1),
-            Size = UDim2.fromOffset(64, 31), BackgroundColor3 = Theme.BackgroundColor, BorderSizePixel = 0, ZIndex = 449
+            Size = UDim2.fromOffset(34, 31), BackgroundColor3 = Theme.BackgroundColor, BorderSizePixel = 0, ZIndex = 449
         }, {
             Utility:Create('UICorner', { CornerRadius = UDim.new(0, 6) }),
             Utility:Create('Frame', {                                -- che 2 góc trên để mép trên phẳng, liền với UI
@@ -6197,29 +6198,84 @@ end
                 BorderSizePixel = 0, ZIndex = 449
             })
         })
-        local Corner = Handle('UIResizeGrip', Vector2.new(0, 0.5), UDim2.new(0, 6, 0.5, 2), UDim2.fromOffset(24, 24))
-        Corner.Parent = Dock
-        Corner.BackgroundColor3 = Theme.SecondaryElementColor
-        for _, V in ipairs({ { 13, 9 }, { 9, 13 } }) do
+
+
+        local T = 26
+        local Corner = Utility:Create('TextButton', {            -- vùng bấm kéo, nằm trong góc UI
+            Name = 'UIResizeGrip', Parent = Main, Text = '', AutoButtonColor = false, BorderSizePixel = 0,
+            BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -2, 1, -2),
+            Size = UDim2.fromOffset(T, T), ZIndex = 450
+        })
+        for i = 0, T - 1 do                                      -- tam giác vuông, góc vuông ở dưới-phải
+            Utility:Create('Frame', {
+                Name = 'UIResizeTri', Parent = Corner, AnchorPoint = Vector2.new(1, 1),
+                Position = UDim2.new(1, 0, 1, -i), Size = UDim2.fromOffset(T - i, 1),
+                BackgroundColor3 = Theme.SecondaryElementColor, BorderSizePixel = 0, ZIndex = 450
+            })
+        end
+        for _, V in ipairs({ { 19, 12 }, { 22, 6 } }) do         -- hai gạch "//" song song với cạnh chéo
             Utility:Create('Frame', {
                 Name = 'UIResizeGripLine', Parent = Corner, ZIndex = 451, AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromOffset(V[1] + 1, V[1] + 1), Size = UDim2.fromOffset(V[2], 2), Rotation = -45,
+                Position = UDim2.fromOffset(V[1], V[1]), Size = UDim2.fromOffset(V[2], 2), Rotation = -45,
                 BackgroundColor3 = Theme.PrimaryTextColor, BorderSizePixel = 0
             })
         end
+
+
+
         local HeightBar = Handle('UIHeightBar', Vector2.new(0.5, 0), UDim2.new(0.5, 0, 1, 2), UDim2.new(0.5, 0, 0, 6))
         local WidthBar = Handle('UIWidthBar', Vector2.new(0, 0.5), UDim2.new(1, 2, 0.5, 0), UDim2.new(0, 6, 0.5, 0))
 
         local Reset = Utility:Create('ImageButton', {
             Name = 'UIResetSize', Parent = Dock, BackgroundTransparency = 1, ZIndex = 450,
-            AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 2), Size = UDim2.fromOffset(24, 24),
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 2), Size = UDim2.fromOffset(24, 24),
             Image = 'rbxassetid://135151305519903', ScaleType = Enum.ScaleType.Fit
         })
+
+
+
+
+
+        local function KeepOnScreen()
+            task.spawn(function()
+                task.wait()
+                local Scr, Org = Container.AbsoluteSize, Container.AbsolutePosition
+                local P, S = Main.AbsolutePosition, Main.AbsoluteSize
+                local L, Tp = P.X - Org.X, P.Y - Org.Y
+                local NL = math.clamp(L, 0, math.max(0, Scr.X - S.X))
+                local NT = math.clamp(Tp, 0, math.max(0, Scr.Y - S.Y - 34))   -- chừa chỗ cho thanh kéo dưới đáy
+                if NL ~= L or NT ~= Tp then
+                    local Pp = Main.Position
+                    Main.Position = UDim2.new(Pp.X.Scale, Pp.X.Offset + (NL - L), Pp.Y.Scale, Pp.Y.Offset + (NT - Tp))
+                end
+            end)
+        end
+
+
+
+
+
+
+
         Reset.MouseButton1Click:Connect(function()
+            local A = Main.AnchorPoint
+            local W0, H0, S0, P0 = WindowWidth, WindowHeight, MainScale.Scale, Main.Position
             MainScale.Scale = 1
-            WindowHeight, UserDW = 375, 0
+            WindowHeight, UserDW, NarrowPref = 375, 0, false
             Layout()
+            Main.Position = UDim2.new(P0.X.Scale, P0.X.Offset + A.X * (WindowWidth - W0 * S0),
+                                      P0.Y.Scale, P0.Y.Offset + A.Y * (WindowHeight - H0 * S0))
+            KeepOnScreen()
         end)
+
+
+
+
+
+
+
+
+
 
         local Mode, P0, S0, W0, H0, DW0, Pos0
         local function IsClick(I) return I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch end
@@ -6232,9 +6288,9 @@ end
         end
         Bind(Corner, 'scale') Bind(HeightBar, 'height') Bind(WidthBar, 'width')
 
-        UserInputService.InputEnded:Connect(function(I)
+        if IsClick(I) then if Mode then KeepOnScreen() end Mode = nil end
             if IsClick(I) then Mode = nil end
-        end)
+        end
         UserInputService.InputChanged:Connect(function(I)
             if not Mode then return end
             if I.UserInputType ~= Enum.UserInputType.MouseMovement and I.UserInputType ~= Enum.UserInputType.Touch then return end
@@ -6253,6 +6309,7 @@ end
             else
                 UserDW = math.clamp(DW0 + D.X / S, 360 - CurBase, 1100 - CurBase)
                 Layout()
+                NarrowPref = WindowWidth < 520
                 DX = A.X * (WindowWidth - W0) * S
             end
             Main.Position = UDim2.new(Pos0.X.Scale, Pos0.X.Offset + DX, Pos0.Y.Scale, Pos0.Y.Offset + DY)
@@ -11710,9 +11767,25 @@ end
 
 
             local GroupFunctions = {}
-            function GroupFunctions:CreateSection(Name)
-                return Sections:CreateSection(Name, Group)
+            function GroupFunctions:CreateSection(Name, Stretch)
+                local S = Sections:CreateSection(Name, Group)
+                if Stretch and IsFull then
+                    local Fr
+                    for _, C in ipairs(Group:GetChildren()) do
+                        if C:IsA('Frame') and C.Name == (Name or 'Section')..'Section' then Fr = C end
+                    end
+                    if Fr and not Fr:FindFirstChild('StretchScale') then
+                        Utility:Create('UIScale', { Name = 'StretchScale', Parent = Fr, Scale = (GW - GROUP_PAD * 2) / 410 })
+                    end
+                end
+                return S
             end
+
+
+
+
+
+
 function GroupFunctions:CreateWideList(ListHeight, Placeholder)
     return Sections:CreateWideGroup(GroupName, ListHeight, Placeholder, nil, Group)
 end
