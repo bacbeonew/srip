@@ -6166,11 +6166,17 @@ end
         for _, F in ipairs(Main.TabContainer.TabsFolder:GetChildren()) do
             if F:IsA('ScrollingFrame') then
                 local Wide = TabWideWidth[F.Name] ~= nil
-                local K = math.clamp((CW - 1) / (Wide and 668 or 428), 0.4, Wide and 1.5 or 1)
+                local K = math.clamp((CW - 1) / (Wide and 668 or 428), 0.4, 3)
                 local Sc = F:FindFirstChild('FitScale') or Utility:Create('UIScale', { Name = 'FitScale', Parent = F })
                 F:SetAttribute('FitK', K)
-                Sc.Scale = K
-                F.Size = UDim2.new(0, (CW - 1) / K, 0, (H - 10) / K)
+                local NewSize = UDim2.new(0, (CW - 1) / K, 0, (H - 10) / K)
+                if Time and Sc.Scale ~= K then              -- đổi tab: nội dung giãn cùng nhịp với khung UI
+                    Utility:Tween(Sc, {Scale = K}, Time)
+                    Utility:Tween(F, {Size = NewSize}, Time)
+                else
+                    Sc.Scale = K
+                    F.Size = NewSize
+                end
             end
         end
     end
@@ -11440,7 +11446,7 @@ end
             local FLOAT_MAX_H = 380              -- cao tối đa lúc mới kéo ra (dài hơn thì cuộn)
             local Home = IsFull and Tab or GroupCols[ColIndex].ColumnScaler
           --  local Float, FloatZ = nil, 5
-            local Float, FloatZ = nil, 400
+            local Float, FloatZ = nil, 520
 
             
 
