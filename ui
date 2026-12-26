@@ -6129,6 +6129,10 @@ end
         Sb.SidebarLine1.Size = UDim2.new(0, 1, 0, H)
         Sb.SidebarLine2.Size = UDim2.new(0, SW, 0, 1)
         Sb.HubNameText.Visible = not Narrow
+        Sb.HubNameText.Size = UDim2.new(0, SW - 4, 0, 20)
+        Sb.GameNameText.Size = UDim2.new(0, SW - 4, 0, 20)
+        Sb.HubNameText.TextTruncate = Enum.TextTruncate.AtEnd
+        Sb.GameNameText.TextTruncate = Enum.TextTruncate.AtEnd
         Sb.GameNameText.Visible = not Narrow
 
         local List = Sb.TabButtonHolder
@@ -6170,7 +6174,7 @@ end
                 local Sc = F:FindFirstChild('FitScale') or Utility:Create('UIScale', { Name = 'FitScale', Parent = F })
                 F:SetAttribute('FitK', K)
                 local NewSize = UDim2.new(0, (CW - 1) / K, 0, (H - 10) / K)
-                if Time and Sc.Scale ~= K then              -- đổi tab: nội dung giãn cùng nhịp với khung UI
+                if Time and F.Visible and Sc.Scale ~= K then   -- chỉ tween tab đang hiện, tab ẩn đổi ngay
                     Utility:Tween(Sc, {Scale = K}, Time)
                     Utility:Tween(F, {Size = NewSize}, Time)
                 else
@@ -6316,7 +6320,7 @@ end
                 Layout()
                 DY = A.Y * (WindowHeight - H0) * S
             else
-                UserDW = math.clamp(DW0 + D.X / S, 360 - CurBase, 1100 - CurBase)
+                UserDW = math.clamp(DW0 + D.X / S, 360 - CurBase, 1100 - 840)   -- 840 = rộng tab group, để mọi tab dùng chung ngưỡng tối đa
                 Layout()
                 NarrowPref = WindowWidth < 520
                 DX = A.X * (WindowWidth - W0) * S
@@ -6450,12 +6454,14 @@ end
 
         --TabButton.MouseButton1Down:Connect(function()
         local function ShowThisTab()
-                    SetWindowWidth(TabWideWidth[TabName] or BASE_WINDOW_W)
+                   -- SetWindowWidth(TabWideWidth[TabName] or BASE_WINDOW_W)
             for _, ITab in next, TabFolder:GetChildren() do
                 ITab.Visible = false
             end
 
+        
             Tab.Visible = true
+            SetWindowWidth(TabWideWidth[TabName] or BASE_WINDOW_W)
                 
             for _, Item in next, TabButtonHolder:GetDescendants() do
                 if Item:IsA('TextLabel') then 
