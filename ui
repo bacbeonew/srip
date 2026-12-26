@@ -5627,6 +5627,7 @@ BuildSearchBar()
 ------------------
 
 local VideoBg, PendingFile
+local FrameToken = 0
 -- thư mục nền có sẵn (không cần link): BB/background/img  và  BB/background/anivid
 local BG_ROOT = 'BB/background'
 local BG_IMG_DIR, BG_VID_DIR = BG_ROOT .. '/img', BG_ROOT .. '/anivid'
@@ -5659,6 +5660,7 @@ end
 -- đặt ảnh/video (đã là asset) làm nền
 local function ShowBackground(Asset, Kind)
     if VideoBg then VideoBg:Destroy() VideoBg = nil end
+    FrameToken = FrameToken + 1
     if Kind == 'image' then
         if not BackgroundImage or not BackgroundImage.Parent then Library:SetBackground('1', 0.35) end
         if not BackgroundImage then return false, 'Không tạo được nền' end
@@ -5820,6 +5822,277 @@ end
 return Done(Kind, Name, true)
 end
 
+
+
+-- ===== GIF -> frames =====
+Library.GifMaxW, Library.GifMaxSec, Library.GifMaxFrames = 320, 5, 80
+
+local function ParseGif(D, Draw, OnFrame)
+    local P = 7
+    local function u8() local v = D:byte(P) P = P + 1 return v end
+    local function u16() local a, b = D:byte(P, P + 1) P = P + 2 return a + b * 256 end
+    local W, H = u16(), u16()
+    local Fl = u8() u8() u8()
+    local GCT
+    if Fl >= 128 then
+        GCT = {}
+        for i = 0, 2 ^ (Fl % 8 + 1) - 1 do GCT[i] = { u8(), u8(), u8() } end
+    end
+    local Canvas = Draw and table.create(W * H * 3, 0) or nil
+    local Gce, PrevDisp, PrevRect, Snap
+    local Count, Total = 0, 0
+
+    local function Lzw(Data, MinCode, Need)
+        local Out, On = {}, 0
+        local Clear = 2 ^ MinCode
+        local EOI = Clear + 1
+        local Size, Next, Old, First = MinCode + 1, EOI + 1, -1, 0
+        local Prefix, Suffix, Stack = {}, {}, {}
+        local Buf, Bits, Pos = 0, 0, 1
+        local function Emit(Code)
+            local n = 0
+            while Code >= Clear do n = n + 1 Stack[n] = Suffix[Code] Code = Prefix[Code] end
+            n = n + 1 Stack[n] = Code
+            First = Code
+            for i = n, 1, -1 do On = On + 1 Out[On] = Stack[i] end
+        end
+        while On < Need do
+            while Bits < Size do
+                local b = Data:byte(Pos)
+                if not b then return Out end
+                Pos = Pos + 1
+                Buf = bit32.bor(Buf, bit32.lshift(b, Bits))
+                Bits = Bits + 8
+            end
+            local Code = bit32.band(Buf, 2 ^ Size - 1)
+            Buf = bit32.rshift(Buf, Size)
+            Bits = Bits - Size
+            if Code == Clear then
+                Size, Next, Old = MinCode + 1, EOI + 1, -1
+            elseif Code == EOI then
+                break
+            else
+                if Old == -1 then
+                    Emit(Code)
+                else
+                    if Code < Next then
+                        Emit(Code)
+                        if Next < 4096 then Prefix[Next] = Old Suffix[Next] = First Next = Next + 1 end
+                    else
+                        Emit(Old)
+                        local f = First
+                        On = On + 1 Out[On] = f
+                        if Next < 4096 then Prefix[Next] = Old Suffix[Next] = f Next = Next + 1 end
+                        First = f
+                    end
+                end
+                Old = Code
+                if Next >= 2 ^ Size and Size < 12 then Size = Size + 1 end
+            end
+        end
+        return Out
+    end
+
+    while P <= #D do
+        local B = u8()
+        if B == 0x3B then break
+        elseif B == 0x21 then
+            local Lb = u8()
+            if Lb == 0xF9 then
+                u8()
+                local Pk = u8()
+                local Dl = u16()
+                local Tr = u8()
+                u8()
+                Gce = { Delay = Dl, Transp = (Pk % 2 == 1) and Tr or nil, Disposal = bit32.rshift(Pk, 2) % 8 }
+            else
+                local Sz = u8()
+                while Sz > 0 do P = P + Sz Sz = u8() end
+            end
+        elseif B == 0x2C then
+            local x, y, w, h = u16(), u16(), u16(), u16()
+            local F = u8()
+            local Pal = GCT
+            if F >= 128 then
+                Pal = {}
+                for i = 0, 2 ^ (F % 8 + 1) - 1 do Pal[i] = { u8(), u8(), u8() } end
+            end
+            local Inter = bit32.band(F, 64) ~= 0
+            local MinCode = u8()
+            local Parts = {}
+            local Sz = u8()
+            while Sz > 0 do Parts[#Parts + 1] = D:sub(P, P + Sz - 1) P = P + Sz Sz = u8() end
+            Count = Count + 1
+            local Delay = Gce and Gce.Delay or 10
+            if Delay < 2 then Delay = 10 end
+            Total = Total + Delay
+            if Draw then
+                if PrevDisp == 2 and PrevRect then
+                    for yy = PrevRect[2], math.min(PrevRect[2] + PrevRect[4], H) - 1 do
+                        for xx = PrevRect[1], math.min(PrevRect[1] + PrevRect[3], W) - 1 do
+                            local o = (yy * W + xx) * 3 + 1
+                            Canvas[o], Canvas[o + 1], Canvas[o + 2] = 0, 0, 0
+                        end
+                    end
+                elseif PrevDisp == 3 and Snap then
+                    Canvas = Snap
+                end
+                local Disp = Gce and Gce.Disposal or 0
+                if Disp == 3 then Snap = table.clone(Canvas) else Snap = nil end
+                local Idx = Lzw(table.concat(Parts), MinCode, w * h)
+                local Rows = {}
+                if Inter then
+                    local r = 0
+                    for _, Ps in ipairs({ { 0, 8 }, { 4, 8 }, { 2, 4 }, { 1, 2 } }) do
+                        for yy = Ps[1], h - 1, Ps[2] do Rows[r] = yy r = r + 1 end
+                    end
+                else
+                    for r = 0, h - 1 do Rows[r] = r end
+                end
+                local Tp = Gce and Gce.Transp
+                local k = 0
+                for r = 0, h - 1 do
+                    local dy = y + Rows[r]
+                    for c = 0, w - 1 do
+                        k = k + 1
+                        local ci = Idx[k]
+                        if ci and ci ~= Tp and dy < H and x + c < W then
+                            local Col = Pal and Pal[ci]
+                            if Col then
+                                local o = (dy * W + x + c) * 3 + 1
+                                Canvas[o], Canvas[o + 1], Canvas[o + 2] = Col[1], Col[2], Col[3]
+                            end
+                        end
+                    end
+                end
+                OnFrame(Count, Canvas, Delay)
+                PrevDisp, PrevRect = Disp, { x, y, w, h }
+            end
+            Gce = nil
+        else
+            break
+        end
+    end
+    return Count, Total, W, H
+end
+
+local function MakeBmp(Canvas, W, H, TW, TH)
+    local Pad = (4 - (TW * 3) % 4) % 4
+    local XMap = {}
+    for tx = 0, TW - 1 do XMap[tx] = math.floor(tx * W / TW) end
+    local Rows = {}
+    for ty = TH - 1, 0, -1 do
+        local Base = math.floor(ty * H / TH) * W * 3
+        local Row, n = {}, 0
+        for tx = 0, TW - 1 do
+            local o = Base + XMap[tx] * 3 + 1
+            Row[n + 1], Row[n + 2], Row[n + 3] = Canvas[o + 2], Canvas[o + 1], Canvas[o]
+            n = n + 3
+        end
+        for _ = 1, Pad do n = n + 1 Row[n] = 0 end
+        Rows[#Rows + 1] = string.char(table.unpack(Row, 1, n))
+    end
+    local Body = table.concat(Rows)
+    local Hdr = string.pack('<c2I4I2I2I4I4i4i4I2I2I4I4i4i4I4I4',
+        'BM', 54 + #Body, 0, 0, 54, 40, TW, TH, 1, 24, 0, #Body, 2835, 2835, 0, 0)
+    return Hdr .. Body
+end
+
+-- Source: link http(s) tới file .gif, hoặc tên file .gif nằm trong BB/background/anivid
+-- Name: tên thư mục frame (do người dùng đặt). Gọi trong task.spawn.
+function Library:GifToFrames(Source, Name)
+    if not (writefile and readfile and isfile and makefolder and isfolder) then
+        return false, 'Executor thiếu writefile/makefolder'
+    end
+    EnsureBgDirs()
+    Name = (tostring(Name or ''):gsub('[^%w%-_ ]', '_'))
+    Name = (Name:gsub('^%s+', ''):gsub('%s+$', ''))
+    if Name == '' then return false, 'Nhập tên cho bộ frame trước.' end
+    Source = (tostring(Source or ''):gsub('^%s+', ''):gsub('%s+$', ''))
+    if Source == '' then return false, 'Chưa có link hoặc file GIF.' end
+
+    local Data, Err
+    if Source:match('^https?://') then
+        Data, Err = Download(Source)
+        if not Data then return false, 'Không tải được: ' .. tostring(Err) end
+    else
+        local Path = BG_VID_DIR .. '/' .. Source
+        if not isfile(Path) then return false, 'Không thấy file: ' .. Path end
+        Data = readfile(Path)
+    end
+    if Data:sub(1, 3) ~= 'GIF' then
+        return false, 'Đây không phải GIF. Video mp4/webm Roblox không tách frame được, hãy đổi sang GIF trước.'
+    end
+
+    local Ok, Count, Total, W, H = pcall(ParseGif, Data, false)
+    if not Ok then return false, 'GIF lỗi: ' .. tostring(Count) end
+    if Count == 0 or not W or W == 0 then return false, 'GIF không có frame.' end
+    if Total > Library.GifMaxSec * 100 then
+        return false, ('GIF dài %.1fs, tối đa %ds.'):format(Total / 100, Library.GifMaxSec)
+    end
+
+    local Dir = BG_VID_DIR .. '/' .. Name
+    if isfolder(Dir) then
+        local OkL, Old = pcall(listfiles, Dir)
+        if OkL and type(Old) == 'table' then for _, F in ipairs(Old) do pcall(delfile, F) end end
+    else
+        pcall(makefolder, Dir)
+    end
+
+    local Sc = math.min(1, Library.GifMaxW / W)
+    local TW, TH = math.max(1, math.floor(W * Sc)), math.max(1, math.floor(H * Sc))
+    local Step = math.ceil(Count / Library.GifMaxFrames)
+    local Delays, Acc, N = {}, 0, 0
+    local Ok2, Err2 = pcall(ParseGif, Data, true, function(K, Canvas, Delay)
+        Acc = Acc + Delay
+        if K % Step == 0 or K == Count then
+            N = N + 1
+            writefile(('%s/%04d.bmp'):format(Dir, N), MakeBmp(Canvas, W, H, TW, TH))
+            Delays[N] = Acc / 100
+            Acc = 0
+            task.wait()
+        end
+    end)
+    if not Ok2 then return false, 'Cắt frame lỗi: ' .. tostring(Err2) end
+    pcall(writefile, Dir .. '/meta.json', HttpService:JSONEncode({ n = N, d = Delays, w = TW, h = TH }))
+    return true, N, Name
+end
+
+function Library:SetFrameBackground(Name)
+    if not (getcustomasset and readfile and isfile) then return false, 'Executor thiếu getcustomasset/readfile' end
+    Name = (tostring(Name or ''):gsub('/$', ''))
+    local Dir = BG_VID_DIR .. '/' .. Name
+    if not isfile(Dir .. '/meta.json') then return false, 'Không thấy bộ frame: ' .. Dir end
+    local Ok, Meta = pcall(function() return HttpService:JSONDecode(readfile(Dir .. '/meta.json')) end)
+    if not Ok or type(Meta) ~= 'table' or not Meta.n or Meta.n < 1 then return false, 'meta.json hỏng' end
+    local Assets = {}
+    for I = 1, Meta.n do
+        local OkA, A = pcall(getcustomasset, ('%s/%04d.bmp'):format(Dir, I))
+        if not (OkA and A) then return false, 'getcustomasset lỗi ở frame ' .. I .. ': ' .. tostring(A) end
+        Assets[I] = A
+        if I % 8 == 0 then task.wait() end
+    end
+    PendingFile = { Kind = 'anivid', Name = Name .. '/' }
+    local R1, R2 = ShowBackground(Assets[1], 'image')
+    if not R1 then return R1, R2 end
+    FrameToken = FrameToken + 1
+    local My = FrameToken
+    task.spawn(function()
+        local I = 1
+        while My == FrameToken and BackgroundImage and BackgroundImage.Parent do
+            BackgroundImage.Image = Assets[I]
+            task.wait(math.max(Meta.d[I] or 0.1, 0.02))
+            I = I % #Assets + 1
+        end
+    end)
+    return true, 'frames'
+end
+
+
+
+
+
+
 -- danh sách file nền có sẵn. Kind: 'img' hoặc 'anivid'. Tự tạo thư mục nếu chưa có.
 function Library:ListBackgrounds(Kind)
     local Out = {}
@@ -5828,11 +6101,16 @@ function Library:ListBackgrounds(Kind)
     local Ok, Files = pcall(listfiles, Video and BG_VID_DIR or BG_IMG_DIR)
     if not Ok or type(Files) ~= 'table' then return Out end
     for _, F in ipairs(Files) do
-        local Name = tostring(F):gsub('\\', '/'):match('([^/]+)$')
-        local Ext = Name and Name:match('%.(%w+)$')
-        Ext = Ext and Ext:lower()
-        if Ext and ((Video and (VID_EXT[Ext] or VID_CONV[Ext])) or (not Video and IMG_EXT[Ext])) then
-            Out[#Out + 1] = Name
+        local P = (tostring(F):gsub('\\', '/'):gsub('/$', ''))
+        local Name = P:match('([^/]+)$')
+        if Video and isfolder and isfolder(P) then
+            if Name and isfile(P .. '/meta.json') then Out[#Out + 1] = Name .. '/' end     -- bộ frame
+        else
+            local Ext = Name and Name:match('%.(%w+)$')
+            Ext = Ext and Ext:lower()
+            if Ext and ((Video and (VID_EXT[Ext] or VID_CONV[Ext] or Ext == 'gif')) or (not Video and IMG_EXT[Ext])) then
+                Out[#Out + 1] = Name
+            end
         end
     end
     table.sort(Out)
@@ -5843,9 +6121,18 @@ function Library:DeleteBackground(Kind, Name)
     if not delfile then return false, 'Executor thiếu delfile' end
     Name = tostring(Name or '')
     if Name == '' then return false, 'Chưa chọn file' end
-    local Path = (Kind == 'anivid' and BG_VID_DIR or BG_IMG_DIR) .. '/' .. Name
-    if not (isfile and isfile(Path)) then return false, 'Không thấy file: ' .. Path end
-    local Ok, E = pcall(delfile, Path)
+    local IsDir = Name:sub(-1) == '/'
+    local Path = (Kind == 'anivid' and BG_VID_DIR or BG_IMG_DIR) .. '/' .. (IsDir and Name:sub(1, -2) or Name)
+    local Ok, E = true, nil
+    if IsDir then
+        if not (isfolder and isfolder(Path)) then return false, 'Không thấy thư mục: ' .. Path end
+        local OkL, Fs = pcall(listfiles, Path)
+        if OkL and type(Fs) == 'table' then for _, F in ipairs(Fs) do pcall(delfile, F) end end
+        if delfolder then pcall(delfolder, Path) end
+    else
+        if not (isfile and isfile(Path)) then return false, 'Không thấy file: ' .. Path end
+        Ok, E = pcall(delfile, Path)
+    end
     if not Ok then return false, tostring(E) end
     if BgUrlMap[Name] then BgUrlMap[Name] = nil SaveUrlMap() end
     local Info = Library:GetBackgroundInfo()
@@ -5885,6 +6172,7 @@ function Library:SetFileBackground(Kind, Name)
     end
     EnsureBgDirs()
     Name = tostring(Name or '')
+    if Name:sub(-1) == '/' then return Library:SetFrameBackground(Name:sub(1, -2)) end
     local Video = Kind == 'anivid'
     local Path = (Video and BG_VID_DIR or BG_IMG_DIR) .. '/' .. Name
     if not isfile(Path) then return false, 'Không thấy file: ' .. Path end
@@ -5973,6 +6261,7 @@ end
 
     function Library:RemoveBackground()
         BackgroundFile = nil
+        FrameToken = FrameToken + 1
         if VideoBg then VideoBg:Destroy() VideoBg = nil end
         if BackgroundImage then
             BackgroundImage:Destroy()
@@ -6119,7 +6408,7 @@ end
         local W0 = Main.Size.X.Offset
         local Anim = (Time and not IsMinimized and math.abs(W0 - W) > 1) and true or false
         if not IsMinimized and not Anim then Main.Size = FullSize end
-        Main.PromptHolder.Size = FullSize
+        if not Anim then Main.PromptHolder.Size = FullSize end
 
         local Sb = Main.Sidebar
         Sb.Size = UDim2.new(0, SW, 0, H)
@@ -6162,11 +6451,11 @@ end
 
         local CW = W - SW - 1
         Main.Filler1.Position = UDim2.new(0, SW, 0, 0)
-        Main.Filler1.Size = UDim2.new(0, CW, 0, 9)
+        if not Anim then Main.Filler1.Size = UDim2.new(0, CW, 0, 9) end
         Main.Filler2.Position = UDim2.new(0, SW, 0, H - 11)
-        Main.Filler2.Size = UDim2.new(0, CW, 0, 11)
+        if not Anim then Main.Filler2.Size = UDim2.new(0, CW, 0, 11) end
         Main.TabContainer.Position = UDim2.new(0, SW + 1, 0, 9)
-        Main.TabContainer.Size = UDim2.new(0, CW, 0, H - 20)
+        if not Anim then Main.TabContainer.Size = UDim2.new(0, CW, 0, H - 20) end
 
         local VisTab
         for _, F in ipairs(Main.TabContainer.TabsFolder:GetChildren()) do
@@ -6200,6 +6489,13 @@ end
                     a = 1 - (1 - a) ^ 3
                     local Wc = W0 + (W - W0) * a
                     Main.Size = UDim2.new(0, Wc, 0, H)
+
+                    local CWf = Wc - SW - 1
+                    Main.PromptHolder.Size = UDim2.new(0, Wc, 0, H)
+                    Main.Filler1.Size = UDim2.new(0, CWf, 0, 9)
+                    Main.Filler2.Size = UDim2.new(0, CWf, 0, 11)
+                    Main.TabContainer.Size = UDim2.new(0, CWf, 0, H - 20)
+
                     -- cạnh trái đứng yên, cạnh phải giãn; chạm mép màn hình thì đẩy UI lại
                     local Left = math.max(0, math.min(Left0, Scr.X - Wc * S))
                     Main.Position = UDim2.new(P0.X.Scale, P0.X.Offset + (Left - Left0) + A.X * (Wc - W0) * S,
