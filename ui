@@ -6288,9 +6288,12 @@ end
         end
         Bind(Corner, 'scale') Bind(HeightBar, 'height') Bind(WidthBar, 'width')
 
-        if IsClick(I) then if Mode then KeepOnScreen() end Mode = nil end
-            if IsClick(I) then Mode = nil end
-        end
+        UserInputService.InputEnded:Connect(function(I)
+            if IsClick(I) then
+                if Mode then KeepOnScreen() end
+                Mode = nil
+            end
+        end)
         UserInputService.InputChanged:Connect(function(I)
             if not Mode then return end
             if I.UserInputType ~= Enum.UserInputType.MouseMovement and I.UserInputType ~= Enum.UserInputType.Touch then return end
