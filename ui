@@ -5825,7 +5825,8 @@ end
 
 
 -- ===== GIF -> frames =====
-Library.GifMaxW, Library.GifMaxSec, Library.GifMaxFrames = 320, 5, 80
+Library.GifMaxW, Library.GifMaxSec, Library.GifMaxFrames = 360, 60, 300
+Library.GifBudget = 48e6
 
 local function ParseGif(D, Draw, OnFrame)
     local P = 7
@@ -6021,7 +6022,7 @@ function Library:GifToFrames(Source, Name)
         Data = readfile(Path)
     end
     if Data:sub(1, 3) ~= 'GIF' then
-        return false, 'Đây không phải GIF. Video mp4/webm Roblox không tách frame được, hãy đổi sang GIF trước.'
+        return false, 'Đây không phải GIF. Roblox không giải mã được mp4/webm/mov/mkv/webp/apng nên không tách frame được. Video thì tải thẳng vào list anivid (phát trực tiếp, không giới hạn độ dài); muốn cắt frame thì đổi file sang GIF trước.'
     end
 
     local Ok, Count, Total, W, H = pcall(ParseGif, Data, false)
@@ -6039,9 +6040,10 @@ function Library:GifToFrames(Source, Name)
         pcall(makefolder, Dir)
     end
 
-    local Sc = math.min(1, Library.GifMaxW / W)
-    local TW, TH = math.max(1, math.floor(W * Sc)), math.max(1, math.floor(H * Sc))
     local Step = math.ceil(Count / Library.GifMaxFrames)
+    local NKeep = math.ceil(Count / Step)
+    local Sc = math.min(1, Library.GifMaxW / W, math.sqrt(Library.GifBudget / (NKeep * W * H * 3)))
+    local TW, TH = math.max(1, math.floor(W * Sc)), math.max(1, math.floor(H * Sc))
     local Delays, Acc, N = {}, 0, 0
     local Ok2, Err2 = pcall(ParseGif, Data, true, function(K, Canvas, Delay)
         Acc = Acc + Delay
@@ -6392,6 +6394,94 @@ end
     local CurBase, UserDW = BASE_WINDOW_W, 0      -- rộng gốc của tab + phần người dùng kéo thêm
     local NarrowPref = false
 
+
+
+
+
+
+
+    -- ===== giãn chiều rộng element theo cửa sổ (tab đơn) =====
+    local function RecBase(o)
+        if o:GetAttribute('BW') == nil then
+            o:SetAttribute('BW', o.Size.X.Offset)
+            o:SetAttribute('BX', o.Position.X.Offset)
+        end
+        return o:GetAttribute('BW'), o:GetAttribute('BX')
+    end
+
+    local function FitText(o)
+        if not (o:IsA('TextLabel') or o:IsA('TextButton')) or o.Text == '' then return end
+        if not o:GetAttribute('BTS') then o:SetAttribute('BTS', o.TextSize) end
+        o.TextWrapped = true
+        o.TextScaled = true
+        local C = o:FindFirstChild('BBHFit') or Utility:Create('UITextSizeConstraint', { Name = 'BBHFit', Parent = o })
+        C.MaxTextSize, C.MinTextSize = o:GetAttribute('BTS'), 8
+    end
+
+    local function HookWidth(o)             -- code khác set lại Size về 410 thì ép lại độ rộng đã giãn
+        if o:GetAttribute('WHook') then return end
+        o:SetAttribute('WHook', true)
+        o:GetPropertyChangedSignal('Size'):Connect(function()
+            local F = o:FindFirstAncestorWhichIsA('ScrollingFrame')
+            local E = F and F:GetAttribute('Extra') or 0
+            local BW = o:GetAttribute('BW')
+            if E ~= 0 and BW and o.Size.X.Offset == BW then
+                o.Size = UDim2.new(0, BW + E, o.Size.Y.Scale, o.Size.Y.Offset)
+            end
+        end)
+    end
+
+    local function StretchHolder(Hd, Extra)
+        local Kids = Hd:GetChildren()
+        local CtrlX = math.huge
+        for _, c in ipairs(Kids) do
+            if c:IsA('GuiObject') and c.Position.X.Scale == 0 and c.Size.X.Scale == 0 then
+                local BW, BX = RecBase(c)
+                local AX = c.AnchorPoint.X
+                local RX = BX - AX * BW + BW
+                if BW >= 380 and BW <= 440 then
+                    c.Size = UDim2.new(0, BW + Extra, c.Size.Y.Scale, c.Size.Y.Offset)
+                    HookWidth(c)
+                    StretchHolder(c, Extra)
+                elseif RX >= 370 and BW < 380 and not c:IsA('TextLabel') then
+                    c.Position = UDim2.new(0, BX + Extra, c.Position.Y.Scale, c.Position.Y.Offset)
+                    CtrlX = math.min(CtrlX, BX - AX * BW + Extra)
+                end
+            end
+        end
+        for _, c in ipairs(Kids) do
+            if (c:IsA('TextLabel') or c:IsA('TextButton')) and c.Text ~= '' and c:GetAttribute('BW') then
+                local BW, BX = c:GetAttribute('BW'), c:GetAttribute('BX')
+                local W = (BW >= 380) and (BW + Extra) or BW
+                if CtrlX < math.huge and BX < CtrlX then W = math.min(W, CtrlX - BX - 8) end
+                c.Size = UDim2.new(0, math.max(W, 40), c.Size.Y.Scale, c.Size.Y.Offset)
+                FitText(c)
+            end
+        end
+    end
+
+    function Library:StretchTab(F, Extra)
+        for _, Sec in ipairs(F:GetChildren()) do
+            if Sec:IsA('Frame') and Sec.Name:sub(-7) == 'Section' then
+                local BW = RecBase(Sec)
+                if BW >= 380 and BW <= 440 then
+                    Sec.Size = UDim2.new(0, BW + Extra, Sec.Size.Y.Scale, Sec.Size.Y.Offset)
+                    HookWidth(Sec)
+                    StretchHolder(Sec, Extra)
+                end
+            end
+        end
+    end
+
+
+
+
+
+
+
+
+
+
     function Library:FitK(o)
         local F = o and o:FindFirstAncestorWhichIsA('ScrollingFrame')
         return F and F:GetAttribute('FitK') or 1
@@ -6461,9 +6551,36 @@ end
         for _, F in ipairs(Main.TabContainer.TabsFolder:GetChildren()) do
             if F:IsA('ScrollingFrame') then
                 local Wide = TabWideWidth[F.Name] ~= nil
-                local K = math.clamp((CW - 1) / (Wide and 668 or 428), 0.4, 3)
+                local K = Wide and math.clamp((CW - 1) / 668, 0.4, 3) or 1
                 local Sc = F:FindFirstChild('FitScale') or Utility:Create('UIScale', { Name = 'FitScale', Parent = F })
                 F:SetAttribute('FitK', K)
+
+
+
+
+                if not Wide then
+                    local Extra = (CW - 1) - 428
+                    F:SetAttribute('Extra', Extra)
+                    if F.Visible then Library:StretchTab(F, Extra) end
+                    if not F:GetAttribute('SHook') then       -- element tạo sau (dropdown mở ra...) cũng được giãn theo
+                        F:SetAttribute('SHook', true)
+                        local Tk = 0
+                        F.DescendantAdded:Connect(function()
+                            if not F.Visible or TabWideWidth[F.Name] ~= nil then return end
+                            Tk = Tk + 1
+                            local My = Tk
+                            task.delay(0.08, function()
+                                if My == Tk then Library:StretchTab(F, F:GetAttribute('Extra') or 0) end
+                            end)
+                        end)
+                    end
+                end
+
+
+
+
+
+
                 if Anim and F.Visible then
                     VisTab = { F = F, Sc = Sc, Wide = Wide }       -- tab đang hiện: để vòng lặp bên dưới điều khiển
                 else
@@ -6502,7 +6619,7 @@ end
                                               P0.Y.Scale, P0.Y.Offset)
                     if VisTab then
                         local CWc = Wc - SW - 1
-                        local Kc = math.clamp((CWc - 1) / (VisTab.Wide and 668 or 428), 0.4, 3)
+                        local Kc = VisTab.Wide and math.clamp((CWc - 1) / 668, 0.4, 3) or 1
                         VisTab.Sc.Scale = Kc
                         VisTab.F.Size = UDim2.new(0, (CWc - 1) / Kc, 0, (H - 10) / Kc)
                     end
