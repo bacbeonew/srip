@@ -6108,6 +6108,7 @@ end
         return F and F:GetAttribute('FitK') or 1
     end
 
+    local LayoutToken = 0
     local function Layout(Time)
         local H, D = WindowHeight, WindowHeight - 375
         local W = math.max(360, CurBase + UserDW)
@@ -6115,9 +6116,9 @@ end
         local Narrow = W < 520 or NarrowPref                  -- hẹp hơn số này thì sidebar chỉ còn icon
         local SW = Narrow and 48 or 170
         FullSize = UDim2.new(0, W, 0, H)
-        if not IsMinimized then
-            if Time then Utility:Tween(Main, {Size = FullSize}, Time) else Main.Size = FullSize end
-        end
+        local W0 = Main.Size.X.Offset
+        local Anim = (Time and not IsMinimized and math.abs(W0 - W) > 1) and true or false
+        if not IsMinimized and not Anim then Main.Size = FullSize end
         Main.PromptHolder.Size = FullSize
 
         local Sb = Main.Sidebar
@@ -6167,23 +6168,56 @@ end
         Main.TabContainer.Position = UDim2.new(0, SW + 1, 0, 9)
         Main.TabContainer.Size = UDim2.new(0, CW, 0, H - 20)
 
+        local VisTab
         for _, F in ipairs(Main.TabContainer.TabsFolder:GetChildren()) do
             if F:IsA('ScrollingFrame') then
                 local Wide = TabWideWidth[F.Name] ~= nil
                 local K = math.clamp((CW - 1) / (Wide and 668 or 428), 0.4, 3)
                 local Sc = F:FindFirstChild('FitScale') or Utility:Create('UIScale', { Name = 'FitScale', Parent = F })
                 F:SetAttribute('FitK', K)
-                local NewSize = UDim2.new(0, (CW - 1) / K, 0, (H - 10) / K)
-                if Time and F.Visible and Sc.Scale ~= K then   -- chỉ tween tab đang hiện, tab ẩn đổi ngay
-                    Utility:Tween(Sc, {Scale = K}, Time)
-                    Utility:Tween(F, {Size = NewSize}, Time)
+                if Anim and F.Visible then
+                    VisTab = { F = F, Sc = Sc, Wide = Wide }       -- tab đang hiện: để vòng lặp bên dưới điều khiển
                 else
                     Sc.Scale = K
-                    F.Size = NewSize
+                    F.Size = UDim2.new(0, (CW - 1) / K, 0, (H - 10) / K)
                 end
             end
         end
+
+        LayoutToken = LayoutToken + 1
+        if Anim then
+            local My = LayoutToken
+            local S = math.max(MainScale.Scale, 0.1)
+            local A = Main.AnchorPoint
+            local Org, Scr = Container.AbsolutePosition, Container.AbsoluteSize
+            local Left0 = Main.AbsolutePosition.X - Org.X
+            local P0 = Main.Position
+            local T0 = os.clock()
+            task.spawn(function()
+                while true do
+                    if My ~= LayoutToken then return end
+                    local a = math.clamp((os.clock() - T0) / Time, 0, 1)
+                    a = 1 - (1 - a) ^ 3
+                    local Wc = W0 + (W - W0) * a
+                    Main.Size = UDim2.new(0, Wc, 0, H)
+                    -- cạnh trái đứng yên, cạnh phải giãn; chạm mép màn hình thì đẩy UI lại
+                    local Left = math.max(0, math.min(Left0, Scr.X - Wc * S))
+                    Main.Position = UDim2.new(P0.X.Scale, P0.X.Offset + (Left - Left0) + A.X * (Wc - W0) * S,
+                                              P0.Y.Scale, P0.Y.Offset)
+                    if VisTab then
+                        local CWc = Wc - SW - 1
+                        local Kc = math.clamp((CWc - 1) / (VisTab.Wide and 668 or 428), 0.4, 3)
+                        VisTab.Sc.Scale = Kc
+                        VisTab.F.Size = UDim2.new(0, (CWc - 1) / Kc, 0, (H - 10) / Kc)
+                    end
+                    if a >= 1 then return end
+                    RunService.RenderStepped:Wait()
+                end
+            end)
+        end
     end
+
+    
 
     local function SetWindowWidth(Base)
         CurBase = Base
