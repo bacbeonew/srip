@@ -1884,6 +1884,12 @@ local function ApplyThemeData(Data)
     return true
 end
 
+
+function Library:ApplyThemeTable(Data)
+    return ApplyThemeData(Data)
+end
+
+
 function Library:GetMyThemes()
     local Table = {}
     if isfolder(ThemeF) then
@@ -3369,6 +3375,42 @@ local PVSpecimens = {
         PVText(F, 'BBH', 'PrimaryTextColor', 12, 5, 250)
         PVText(F, 'Nội dung thông báo', 'SecondaryTextColor', 12, 26, 250)
       end },
+    { Title = 'Thu nhỏ (FPS | Ping)', H = 34, Keys = {'BackgroundColor', 'UIStrokeColor', 'PrimaryTextColor', 'SecondaryElementColor'},
+      Build = function(P)
+        local F = PVFrame(P, 'BackgroundColor', {Size = UDim2.fromOffset(190, 34)}) PVCorner(F) PVStroke(F, 'UIStrokeColor')
+        PVText(F, 'FPS: 60 | Ping: 80ms', 'PrimaryTextColor', 10, 8, 145)
+        local B = PVFrame(F, 'SecondaryElementColor', {Position = UDim2.new(1, -28, 0, 6), Size = UDim2.fromOffset(22, 22)}) PVCorner(B)
+        PVText(B, '+', 'PrimaryTextColor', 0, 2, 22, Enum.TextXAlignment.Center)
+      end },
+    { Title = 'Dropdown / ô nhập', H = 58, Keys = {'PrimaryElementColor', 'SecondaryElementColor', 'PrimaryTextColor', 'SecondaryTextColor', 'UIStrokeColor', 'ScrollBarColor'},
+      Build = function(P)
+        local F = PVFrame(P, 'PrimaryElementColor', {Size = UDim2.new(1, 0, 1, 0)}) PVCorner(F) PVStroke(F, 'UIStrokeColor')
+        PVText(F, 'Dropdown', 'PrimaryTextColor', 8, 6, 100)
+        PVText(F, 'Mục đang chọn', 'SecondaryTextColor', 8, 32, 120)
+        local B = PVFrame(F, 'SecondaryElementColor', {Position = UDim2.fromOffset(170, 6), Size = UDim2.fromOffset(100, 20)}) PVCorner(B, 4)
+        PVText(B, 'Input', 'SecondaryTextColor', 6, 1, 80)
+        PVFrame(F, 'ScrollBarColor', {Position = UDim2.new(1, -7, 0, 30), Size = UDim2.fromOffset(3, 22)})
+      end },
+    { Title = 'Thanh tìm kiếm', H = 30, Keys = {'BackgroundColor', 'UIStrokeColor', 'SecondaryTextColor'},
+      Build = function(P)
+        local F = PVFrame(P, 'BackgroundColor', {Size = UDim2.new(1, 0, 1, 0)}) PVCorner(F) PVStroke(F, 'UIStrokeColor')
+        PVText(F, 'Search :)', 'SecondaryTextColor', 10, 6, 150)
+      end },
+    { Title = 'Bảng Keybind', H = 56, Keys = {'BackgroundColor', 'PrimaryElementColor', 'SecondaryElementColor', 'PrimaryTextColor', 'SecondaryTextColor', 'UIStrokeColor'},
+      Build = function(P)
+        local F = PVFrame(P, 'BackgroundColor', {Size = UDim2.new(1, 0, 1, 0)}) PVCorner(F) PVStroke(F, 'UIStrokeColor')
+        PVText(F, 'Keybinds', 'PrimaryTextColor', 8, 4, 100)
+        local R = PVFrame(F, 'PrimaryElementColor', {Position = UDim2.fromOffset(6, 26), Size = UDim2.new(1, -12, 0, 24)}) PVCorner(R, 4)
+        PVText(R, 'Fly', 'PrimaryTextColor', 8, 3, 100)
+        local K = PVFrame(R, 'SecondaryElementColor', {Position = UDim2.new(1, -28, 0, 3), Size = UDim2.fromOffset(22, 18)}) PVCorner(K, 4)
+        PVText(K, 'F', 'SecondaryTextColor', 0, 0, 22, Enum.TextXAlignment.Center)
+      end },
+    { Title = 'Tooltip', H = 44, Keys = {'PromptColor', 'UIStrokeColor', 'PrimaryTextColor', 'SecondaryTextColor'},
+      Build = function(P)
+        local F = PVFrame(P, 'PromptColor', {Size = UDim2.new(1, 0, 1, 0)}) PVCorner(F) PVStroke(F, 'UIStrokeColor')
+        PVText(F, 'Gợi ý khi rê chuột', 'PrimaryTextColor', 8, 3, 200)
+        PVText(F, 'Keybind: [F]', 'SecondaryTextColor', 8, 22, 200)
+      end },
 }
 
 function Library:HideColorPreview(Key)
@@ -3422,77 +3464,44 @@ function Library:ShowColorPreview(Key, Holder, Swatch, Color)
         TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(8, 5), Size = UDim2.new(1, -16, 0, 16)
     })
 
-    local y = 26
+    local y, Col, Tallest = 26, 0, 26
+    local MaxH = math.max(300, Gui.AbsoluteSize.Y - 90)
     for _, S in ipairs(PVSpecimens) do
-        local Uses = false
-        for _, k in ipairs(S.Keys) do if k == Key then Uses = true break end end
-        if Uses and not (S.Notif and #PV.Live > 0) then
+        if table.find(S.Keys, Key) then
+            if y + 14 + S.H > MaxH then Col += 1 y = 26 end      -- cao quá thì sang cột mới
+            local X = Col * PV_W + 8
             PVNew('TextLabel', Root, {
-                BackgroundTransparency = 1, Text = S.Title, TextColor3 = Color3.fromRGB(170, 170, 170), Font = Enum.Font.Gotham, TextSize = 11,
-                TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(8, y), Size = UDim2.new(1, -16, 0, 14)
+                BackgroundTransparency = 1, Text = S.Title, TextColor3 = Color3.fromRGB(170, 170, 170),
+                Font = Enum.Font.Gotham, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
+                Position = UDim2.fromOffset(X, y), Size = UDim2.fromOffset(PV_W - 16, 14)
             })
-            local Body = PVNew('Frame', Root, {BackgroundTransparency = 1, Position = UDim2.fromOffset(8, y + 14), Size = UDim2.new(1, -16, 0, S.H)})
+            local Body = PVNew('Frame', Root, {
+                BackgroundTransparency = 1, Position = UDim2.fromOffset(X, y + 14), Size = UDim2.fromOffset(PV_W - 16, S.H)
+            })
             S.Build(Body)
-            y = y + 14 + S.H + 8
+            y += 14 + S.H + 8
+            Tallest = math.max(Tallest, y)
         end
     end
-    local PH = y + 2
-    Root.Size = UDim2.fromOffset(PV_W, PH)
+    local W, H = (Col + 1) * PV_W, Tallest + 2
+    Root.Size = UDim2.fromOffset(W, H)
     PVApply()
 
-    local function Rim(o)
-        local F = PVNew('Frame', o, {BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), ZIndex = 50})
-        PVNew('UIStroke', F, {Color = PV_YEL, Thickness = 2})
-        PV.Rims[#PV.Rims + 1] = F
-    end
-    local Marks = PV.Marks[Key] or {}
-
-
-    local function MkLine() return PVNew('Frame', Gui, {AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, BackgroundColor3 = PV_YEL, ZIndex = 30, Visible = false}) end
-    local LineA, LineB = MkLine(), MkLine()
-    local function SetLine(L, A, B)
-        local OP = Gui.AbsolutePosition
-        A, B = A - OP, B - OP
-        L.Visible = true
-        L.Size = UDim2.fromOffset((B - A).Magnitude, 2)
-        L.Position = UDim2.fromOffset((A.X + B.X) / 2, (A.Y + B.Y) / 2)
-        L.Rotation = math.deg(math.atan2(B.Y - A.Y, B.X - A.X))
-    end
-    local function Center(o) return o.AbsolutePosition + o.AbsoluteSize / 2 end
-    local function Nearest(list, From)
-        local Best, BD
-        for _, o in ipairs(list) do
-            if o.Parent then
-                local d = (Center(o) - From).Magnitude
-                if not BD or d < BD then Best, BD = o, d end
-            end
-        end
-        return Best
-    end
-
-    PV.Conn = game:GetService('RunService').RenderStepped:Connect(function()
+    PV.Conn = RunService.RenderStepped:Connect(function()
         if not (Holder.Parent and Swatch.Parent and Gui.Parent) then return end
         local OP, VP = Gui.AbsolutePosition, Gui.AbsoluteSize
-        local HP = Holder.AbsolutePosition
-        local From = Center(Swatch)                          -- line xuất phát từ ô vuông cạnh ô RGB
-        local Main = Hub:FindFirstChild('Main')
-        local X = (Main and Main.AbsolutePosition.X or HP.X) - PV_W - 14
+        local Anchor = Hub:FindFirstChild('Main') or Holder
+        local X = Anchor.AbsolutePosition.X - W - 14
         if X < OP.X + 8 then
-            X = Main and (Main.AbsolutePosition.X + Main.AbsoluteSize.X + 14) or (OP.X + 8)
-            if X + PV_W > OP.X + VP.X then X = OP.X + 8 end
+            X = Anchor.AbsolutePosition.X + Anchor.AbsoluteSize.X + 14
+            if X + W > OP.X + VP.X then X = OP.X + 8 end
         end
         local Top = OP.Y + 60
-        local Y = math.clamp(From.Y - PH / 2, Top, math.max(Top, OP.Y + VP.Y - PH - 8))
+        local Y = math.clamp(Swatch.AbsolutePosition.Y - H / 2, Top, math.max(Top, OP.Y + VP.Y - H - 8))
         Root.Position = UDim2.fromOffset(X - OP.X, Y - OP.Y)
-        local A = Nearest(Marks, From)
-        if A then
-            local To = (X < From.X) and Vector2.new(A.AbsolutePosition.X + A.AbsoluteSize.X, A.AbsolutePosition.Y + A.AbsoluteSize.Y / 2) or Center(A)
-            SetLine(LineA, From, To)
-        end
-        local B = Nearest(PV.Live, From)
-        if B then SetLine(LineB, From, Center(B)) end
     end)
 end
+
 
 local PrevDestroyPV = Library.DestroyUI
 function Library:DestroyUI()
@@ -4029,7 +4038,79 @@ end
 
 
 
+-- ===== DRAWER: slider gắn dưới toggle =====
+local LinkHosts = {}
+local EXPAND_ICON = 'rbxassetid://104381845990658'
+Library.DrawerOpeners = setmetatable({}, { __mode = 'k' })
 
+function Library:RegisterLinkHost(Name, Holder)
+    LinkHosts[Name] = { Holder = Holder }
+end
+
+local function BuildDrawer(Name, Host)
+    local Holder, Open = Host.Holder, false
+    local Btn = Utility:Create('ImageButton', {
+        Name = Name..'ExpandToggle', Parent = Holder, ZIndex = 6,
+        AnchorPoint = Vector2.new(1, 0.5), Size = UDim2.fromOffset(26, 24),
+        BackgroundColor3 = Color3.fromRGB(255, 170, 0), BorderSizePixel = 0,
+        Image = '', AutoButtonColor = false
+    }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }) })
+    local Icon = Utility:Create('ImageLabel', {
+        Parent = Btn, BackgroundTransparency = 1, ZIndex = 7,
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(18, 18), Image = EXPAND_ICON
+    })
+    local Drawer = Utility:Create('Frame', {
+        Name = Name..'Drawer', Parent = Holder, BackgroundTransparency = 1, BorderSizePixel = 0,
+        Position = UDim2.fromOffset(0, 42), Size = UDim2.fromOffset(410, 0), Visible = false
+    }, {
+        Utility:Create('UIListLayout', {
+            Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder,
+            HorizontalAlignment = Enum.HorizontalAlignment.Center
+        })
+    })
+
+    local function Place()      -- đứng bên trái ô phím, cách 10px
+        local Box = Holder:FindFirstChild(Name..'KeyBox')
+        local Right = 342
+        if Box then
+            local W = TextService:GetTextSize(Box.Text, 13, Enum.Font.Gotham, Vector2.new(400, 24)).X + 14
+            Right = 342 - math.max(30, W) - 10
+        end
+        Btn.Position = UDim2.new(0, Right, 0, 20)
+    end
+    Place()
+    local Box = Holder:FindFirstChild(Name..'KeyBox')
+    if Box then Box:GetPropertyChangedSignal('Text'):Connect(Place) end
+
+    local function SetOpen(State)
+        Open = State
+        local H = 0
+        if Open then
+            for _, C in ipairs(Drawer:GetChildren()) do
+                if C:IsA('GuiObject') then H += C.Size.Y.Offset + 4 end
+            end
+        end
+        Drawer.Visible = Open
+        Drawer.Size = UDim2.new(0, Holder.Size.X.Offset, 0, H)
+        Holder.Size = UDim2.new(0, Holder.Size.X.Offset, 0, 40 + (Open and H + 4 or 0))
+        Btn.BackgroundColor3 = Open and Color3.fromRGB(0, 200, 255) or Color3.fromRGB(255, 170, 0)
+        Icon.Rotation = Open and 180 or 0
+    end
+    Btn.MouseButton1Click:Connect(function() SetOpen(not Open) end)
+
+    Host.Drawer, Host.SetOpen, Host.Count = Drawer, SetOpen, 0
+end
+
+function Library:LinkToToggle(HostName, Frame)
+    local Host = LinkHosts[HostName]
+    if not Host then return end      -- không thấy toggle thì slider giữ nguyên chỗ cũ
+    if not Host.Drawer then BuildDrawer(HostName, Host) end
+    Host.Count += 1
+    Frame.LayoutOrder = Host.Count
+    Frame.Parent = Host.Drawer
+    Library.DrawerOpeners[Frame] = function() Host.SetOpen(true) end
+end
 
 
 
@@ -5851,6 +5932,8 @@ end
 
 local function GoToResult(E)
     SearchResults.Visible = false
+    local Opener = Library.DrawerOpeners and Library.DrawerOpeners[E.Frame]
+    if Opener then Opener() end
     local P = E.Frame.Parent
     while P and P ~= Container do
         if P:GetAttribute('IsGroup') then P:SetAttribute('Collapsed', false) end
@@ -8320,62 +8403,90 @@ end
                     end
                 end
 
-                -- Kind: 'event' (vạch vàng) hoặc 'function' (vạch tím)
-                function Panel:AddLog(Label, Kind, OnClick)
-                    Count = Count + 1
-                    local Btn = Instance.new('TextButton')
-                    Btn.Name = 'SpyLogRow'
-                    Btn.BackgroundColor3 = Color3.new(0, 0, 0)
-                    Btn.BackgroundTransparency = 0.55
-                    Btn.BorderSizePixel = 0
-                    Btn.AutoButtonColor = false
-                    Btn.Text = ''
-                    Btn.Size = UDim2.new(1, -6, 0, 24)
-                    Btn.LayoutOrder = -Count               -- mới nhất ở trên cùng
 
-                    local Bar = Instance.new('Frame')
-                    Bar.BorderSizePixel = 0
-                    Bar.Size = UDim2.new(0, 6, 0, 18)
-                    Bar.Position = UDim2.new(0, 2, 0, 3)
-                    Bar.BackgroundColor3 = (Kind == 'event') and Color3.fromRGB(255, 242, 0) or Color3.fromRGB(99, 86, 245)
-                    Bar.Parent = Btn
 
-                    local Lbl = Instance.new('TextLabel')
-                    Lbl.BackgroundTransparency = 1
-                    Lbl.Position = UDim2.new(0, 14, 0, 0)
-                    Lbl.Size = UDim2.new(1, -16, 1, 0)
-                    Lbl.Font = Enum.Font.Gotham
-                    Lbl.TextSize = 13
-                    Lbl.TextColor3 = Color3.new(1, 1, 1)
-                    Lbl.TextXAlignment = Enum.TextXAlignment.Left
-                    Lbl.TextTruncate = Enum.TextTruncate.AtEnd
-                    Lbl.Text = Label
-                    Lbl.Parent = Btn
 
-                    Btn.Parent = List
+
+                local Menu
+                function Panel:CloseMenu()
+                    if Menu then Menu:Destroy() Menu = nil end
+                end
+
+                -- Items = { { 'Chữ', hàm }, ... }
+                function Panel:ShowMenu(Items)
+                    Panel:CloseMenu()
+                    local Gui = CoreGui:FindFirstChild(UIName)
+                    if not Gui then return end
+                    Menu = Utility:Create('TextButton', {
+                        Name = 'SpyMenuCatcher', Parent = Gui, BackgroundTransparency = 1,
+                        Text = '', AutoButtonColor = false, Size = UDim2.fromScale(1, 1), ZIndex = 900
+                    })
+                    local At = Library:GetGuiMouse() - Menu.AbsolutePosition
+                    local Box = Utility:Create('Frame', {
+                        Parent = Menu, BackgroundColor3 = DARK, BorderSizePixel = 0, ZIndex = 901,
+                        Position = UDim2.fromOffset(At.X, At.Y), Size = UDim2.fromOffset(90, #Items * 24)
+                    }, { Utility:Create('UIListLayout', {}) })
+                    for _, It in ipairs(Items) do
+                        local B = Utility:Create('TextButton', {
+                            Parent = Box, BackgroundColor3 = DARK, BorderSizePixel = 0, ZIndex = 902,
+                            Size = UDim2.new(1, 0, 0, 24), Font = Enum.Font.Gotham, TextSize = 13,
+                            TextColor3 = Color3.new(1, 1, 1), Text = It[1]
+                        })
+                        B.MouseButton1Click:Connect(function() Panel:CloseMenu() It[2]() end)
+                    end
+                    Menu.MouseButton1Click:Connect(function() Panel:CloseMenu() end)
+                    Menu.MouseButton2Click:Connect(function() Panel:CloseMenu() end)
+                end
+
+                function Panel:AddLog(Label, Kind, OnClick, OnMenu, Order, Indent)
+                    Indent = Indent or 0
+                    local Btn = Utility:Create('TextButton', {
+                        Name = 'SpyLogRow', BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.55,
+                        BorderSizePixel = 0, AutoButtonColor = false, Text = '',
+                        Size = UDim2.new(1, -6, 0, 24), LayoutOrder = Order or 0, Parent = List
+                    })
+                    Utility:Create('Frame', {
+                        Parent = Btn, BorderSizePixel = 0, Size = UDim2.new(0, 6, 0, 18),
+                        Position = UDim2.new(0, 2 + Indent, 0, 3),
+                        BackgroundColor3 = (Kind == 'event') and Color3.fromRGB(255, 242, 0) or Color3.fromRGB(99, 86, 245)
+                    })
+                    Utility:Create('TextLabel', {
+                        Parent = Btn, BackgroundTransparency = 1, Position = UDim2.new(0, 14 + Indent, 0, 0),
+                        Size = UDim2.new(1, -(62 + Indent), 1, 0), Font = Enum.Font.Gotham, TextSize = 13,
+                        TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left,
+                        TextTruncate = Enum.TextTruncate.AtEnd, Text = Label
+                    })
+                    local Num = Utility:Create('TextLabel', {
+                        Parent = Btn, BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 0),
+                        Position = UDim2.new(1, -4, 0, 0), Size = UDim2.new(0, 44, 1, 0),
+                        Font = Enum.Font.GothamBold, TextSize = 12, Text = '',
+                        TextColor3 = Color3.fromRGB(255, 200, 60), TextXAlignment = Enum.TextXAlignment.Right
+                    })
 
                     local Row = { Button = Btn }
-                    function Row:Destroy() Btn:Destroy() end
+                    function Row:SetCount(N) Num.Text = N > 1 and ('x' .. N) or '' end
+                    function Row:Destroy()
+                        local I = table.find(Rows, Row)
+                        if I then table.remove(Rows, I) end
+                        Btn:Destroy()
+                    end
                     Btn.MouseButton1Click:Connect(function()
                         Panel:Highlight(Row)
-                        if OnClick then pcall(OnClick, Row) end
+                        if OnClick then pcall(OnClick) end
                     end)
-
+                    Btn.MouseButton2Click:Connect(function() if OnMenu then OnMenu() end end)
+                    Btn.TouchLongPress:Connect(function() if OnMenu then OnMenu() end end)
                     table.insert(Rows, Row)
-                    if #Rows > MAXROWS then
-                        local Old = table.remove(Rows, 1)
-                        Old:Destroy()
-                    end
                     return Row
                 end
 
                 function Panel:ClearLogs()
-                    for _, R in ipairs(Rows) do R:Destroy() end
-                    table.clear(Rows)
-                    Count = 0
+                    for _, R in ipairs(table.clone(Rows)) do R:Destroy() end
                 end
 
-                -- ===== ô code =====
+
+
+
                 function Panel:SetText(T)
                     T = tostring(T or '')
                     if #T > 30000 then T = T:sub(1, 30000)..'\n-- ... (đã cắt bớt, quá dài)' end
@@ -11793,7 +11904,7 @@ end
                     local Last = Args[Args.n]
 
 
-if type(Last) == 'table' and (Last.Tooltip ~= nil or Last.Keybind ~= nil or Last.Multi ~= nil or Last.Save ~= nil) then
+if type(Last) == 'table' and (Last.Tooltip ~= nil or Last.Keybind ~= nil or Last.Multi ~= nil or Last.Save ~= nil or Last.Link ~= nil) then
     Opts = Last
     Args[Args.n] = nil
     Args.n = Args.n - 1
@@ -12056,6 +12167,19 @@ end)
                                     end
                                 end
                                 Library:AttachTooltip(Child, Opts.Tooltip, Key)
+                                break
+                            end
+                        end
+                    end
+
+                    if FnName == 'CreateToggle' or (Opts and Opts.Link) then
+                        for _, Child in next, Section:GetChildren() do
+                            if not Before[Child] and Child:IsA('GuiObject') then
+                                if FnName == 'CreateToggle' then
+                                    Library:RegisterLinkHost(Name, Child)
+                                else
+                                    Library:LinkToToggle(Opts.Link, Child)
+                                end
                                 break
                             end
                         end
