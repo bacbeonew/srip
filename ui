@@ -6488,7 +6488,8 @@ end
         local Kids = Hd:GetChildren()
         local CtrlX = math.huge
         for _, c in ipairs(Kids) do
-            if c:IsA('GuiObject') and c.Position.X.Scale == 0 and c.Size.X.Scale == 0 then
+            if c:IsA('GuiObject') and c.Size.X.Scale == 0
+                and (c:GetAttribute('BW') ~= nil or c.Position.X.Scale == 0) then
                 local BW, BX = RecBase(c)
                 local AX = c.AnchorPoint.X
                 local RX = BX - AX * BW + BW
@@ -6497,7 +6498,8 @@ end
                     HookWidth(c)
                     StretchHolder(c, Extra)
                 elseif RX >= 370 and BW < 380 then
-                    c.Position = UDim2.new(0, BX + Extra, c.Position.Y.Scale, c.Position.Y.Offset)
+                    local PW = Hd:GetAttribute('BW') or 410
+                    c.Position = UDim2.new(1, BX - PW, c.Position.Y.Scale, c.Position.Y.Offset)   -- khoá vào cạnh phải
                     CtrlX = math.min(CtrlX, BX - AX * BW + Extra)
                 end
             end
@@ -6528,7 +6530,19 @@ end
 
 
 
-
+    local StretchPending, StretchConn = {}, nil
+    function Library:QueueStretch(F, Extra)          -- gom lại, mỗi frame giãn tối đa một lần
+        StretchPending[F] = Extra
+        if StretchConn then return end
+        StretchConn = RunService.RenderStepped:Connect(function()
+            StretchConn:Disconnect()
+            StretchConn = nil
+            for Fr, E in pairs(StretchPending) do
+                StretchPending[Fr] = nil
+                Library:StretchTab(Fr, E)
+            end
+        end)
+    end
 
 
 
@@ -6543,7 +6557,7 @@ end
     local LayoutToken = 0
     local function Layout(Time)
         local H, D = WindowHeight, WindowHeight - 375
-        local W = math.max((CurBase > BASE_WINDOW_W) and 520 or 360, CurBase + UserDW)
+        local W = math.max((CurBase > BASE_WINDOW_W) and 500 or 360, CurBase + UserDW)
         WindowWidth = W
         local Narrow = W < 520 or (NarrowPref and CurBase <= BASE_WINDOW_W)
         local SW = Narrow and 48 or 170
@@ -6614,7 +6628,7 @@ end
                 if not Wide then
                     local Extra = (CW - 1) - 428
                     F:SetAttribute('Extra', Extra)
-                    if F.Visible then Library:StretchTab(F, Extra) end
+                    if F.Visible then Library:QueueStretch(F, Extra) end
                     if not F:GetAttribute('SHook') then       -- element tạo sau (dropdown mở ra...) cũng được giãn theo
                         F:SetAttribute('SHook', true)
                         local Tk = 0
@@ -6623,7 +6637,7 @@ end
                             Tk = Tk + 1
                             local My = Tk
                             task.delay(0.08, function()
-                                if My == Tk then Library:StretchTab(F, F:GetAttribute('Extra') or 0) end
+                                if My == Tk then Library:QueueStretch(F, F:GetAttribute('Extra') or 0) end
                             end)
                         end)
                     end
@@ -6821,7 +6835,7 @@ end
                 DY = A.Y * (WindowHeight - H0) * S
             else
 
-                local MinW = (CurBase > BASE_WINDOW_W) and 520 or 360
+                local MinW = (CurBase > BASE_WINDOW_W) and 500 or 360
                 UserDW = math.clamp(DW0 + D.X / S, MinW - CurBase, 1100 - 840)
 
 
