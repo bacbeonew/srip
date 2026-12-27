@@ -1206,6 +1206,10 @@ local ProtectedSuffix = {
 
 local function IsProtected(Item)
     local N = Item.Name
+    -- 2 thanh chỉnh size, tay kéo //, nút reset và "tai" chứa chúng
+    if N:sub(1, 8) == 'UIResize' or N == 'UIHeightBar' or N == 'UIWidthBar' or N == 'UIResetSize' then
+        return true
+    end
     for _, S in ipairs(ProtectedSuffix) do
         if N:sub(-#S) == S then
             return true
@@ -1477,8 +1481,7 @@ function Library:DeleteConfig(Name)
            
             'Yes',
             function()
-                local Json = EncodeConfig()
-                local File = delfile(ConfigF..'/'..Name..'.json')
+                Library:MoveToTrash(ConfigF..'/'..Name..'.json', 'config')
                 Library:CreateNotification('Deleted Config', 'Successfully deleted config with the name, \''..Name..'.json'..'\'.', 5)
                 NotifyConfigsChanged()
             end
@@ -1937,7 +1940,7 @@ function Library:DeleteTheme(Name)
         function() Library:CreateNotification('Theme Not Deleted', 'Theme was not deleted.', 5) end,
         'Yes',
         function()
-            delfile(Path)
+            Library:MoveToTrash(Path, 'theme')
             Library:CreateNotification('Deleted Theme', 'Deleted \''..Name..'.json\'.', 5)
             NotifyThemesChanged()
         end
@@ -3428,8 +3431,7 @@ function Library:ShowColorPreview(Key, Holder, Swatch, Color)
         PV.Rims[#PV.Rims + 1] = F
     end
     local Marks = PV.Marks[Key] or {}
-    for _, o in ipairs(Marks) do Rim(o) end
-    for _, o in ipairs(PV.Live) do Rim(o) end
+
 
     local function MkLine() return PVNew('Frame', Gui, {AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, BackgroundColor3 = PV_YEL, ZIndex = 30, Visible = false}) end
     local LineA, LineB = MkLine(), MkLine()
@@ -5643,7 +5645,59 @@ local FrameToken = 0
 -- thư mục nền có sẵn (không cần link): BB/background/img  và  BB/background/anivid
 local BG_ROOT = 'BB/background'
 local BG_IMG_DIR, BG_VID_DIR = BG_ROOT .. '/img', BG_ROOT .. '/anivid'
-local BG_TRASH = BG_ROOT .. '/trash'
+local BG_TRASH = 'BB/trash'
+
+
+function Library:MoveToTrash(Path, Sub)
+    if not (isfile and readfile and writefile and makefolder and isfolder and delfile) then
+        return false, 'Executor thiếu hàm file'
+    end
+    Path = (tostring(Path or ''):gsub('\\', '/'))
+    Sub = (tostring(Sub or 'other'):gsub('[^%w%-_]', '_'))
+    for _, P in ipairs({ 'BB', 'BB/trash', 'BB/trash/' .. Sub }) do
+        if not isfolder(P) then pcall(makefolder, P) end
+    end
+    local function Unique(Name)
+        local Base, Ext = Name:match('^(.*)%.(%w+)$')
+        if not Base then Base = Name end
+        local Dst = 'BB/trash/' .. Sub .. '/' .. Name
+        local K = 1
+        while isfile(Dst) or isfolder(Dst) do
+            K = K + 1
+            Dst = 'BB/trash/' .. Sub .. '/' .. Base .. '_' .. K .. (Ext and ('.' .. Ext) or '')
+        end
+        return Dst
+    end
+    if isfile(Path) then
+        local Ok, D = pcall(readfile, Path)
+        if not Ok then return false, tostring(D) end
+        local Dst = Unique(Path:match('([^/]+)$') or 'file')
+        local OkW, E = pcall(writefile, Dst, D)
+        if not OkW then return false, tostring(E) end
+        pcall(delfile, Path)
+        return true, Dst
+    elseif isfolder(Path) then
+        local DstDir = Unique(Path:match('([^/]+)/?$') or 'folder')
+        pcall(makefolder, DstDir)
+        local OkL, Fs = pcall(listfiles, Path)
+        if OkL and type(Fs) == 'table' then
+            for _, F in ipairs(Fs) do
+                F = (tostring(F):gsub('\\', '/'))
+                if isfile(F) then
+                    pcall(writefile, DstDir .. '/' .. (F:match('([^/]+)$') or 'f'), readfile(F))
+                    pcall(delfile, F)
+                end
+            end
+        end
+        if delfolder then pcall(delfolder, Path) end
+        return true, DstDir
+    end
+    return false, 'Không thấy: ' .. Path
+end
+
+
+
+
 local IMG_EXT = { png = true, jpg = true, jpeg = true, bmp = true }
 local VID_EXT = { mp4 = true, webm = true, ogv = true }
 local VID_CONV = { mov = true, m4v = true, mkv = true }     -- copy sang đuôi Roblox đọc được
@@ -6075,20 +6129,20 @@ function Library:GifToFrames(Source, Name)
     if not Ok2 then return false, 'Cắt frame lỗi: ' .. tostring(Err2) end
     pcall(writefile, Dir .. '/meta.json', HttpService:JSONEncode({ n = N, d = Delays, w = TW, h = TH }))
 
-    -- cất GIF gốc vào BB/background/trash (không đè nếu trùng tên)
+
+
     pcall(function()
-        local Stem = (SrcFile and SrcFile:match('([^/]+)$')) or (Name .. '.gif')
-        local B0, E0 = Stem:match('^(.*)%.(%w+)$')
-        if not B0 then B0, E0 = Stem, 'gif' end
-        local Dst = BG_TRASH .. '/' .. B0 .. '.' .. E0
-        local K = 1
-        while isfile(Dst) do
-            K = K + 1
-            Dst = BG_TRASH .. '/' .. B0 .. '_' .. K .. '.' .. E0
+        if SrcFile then
+            Library:MoveToTrash(SrcFile, 'gif')
+        else
+            if not isfolder(BG_TRASH .. '/gif') then makefolder(BG_TRASH .. '/gif') end
+            local Dst = BG_TRASH .. '/gif/' .. Name .. '.gif'
+            local K = 1
+            while isfile(Dst) do K = K + 1 Dst = BG_TRASH .. '/gif/' .. Name .. '_' .. K .. '.gif' end
+            writefile(Dst, Data)
         end
-        writefile(Dst, Data)
-        if SrcFile and delfile then delfile(SrcFile) end
     end)
+
 
 
     return true, N, Name
@@ -6202,22 +6256,39 @@ function Library:ListBackgrounds(Kind)
     return Out
 end
 
+-- function Library:DeleteBackground(Kind, Name)
+--     if not delfile then return false, 'Executor thiếu delfile' end
+--     Name = tostring(Name or '')
+--     if Name == '' then return false, 'Chưa chọn file' end
+--     local IsDir = Name:sub(-1) == '/'
+--     local Path = (Kind == 'anivid' and BG_VID_DIR or BG_IMG_DIR) .. '/' .. (IsDir and Name:sub(1, -2) or Name)
+--     local Ok, E = true, nil
+--     if IsDir then
+--         if not (isfolder and isfolder(Path)) then return false, 'Không thấy thư mục: ' .. Path end
+--         local OkL, Fs = pcall(listfiles, Path)
+--         if OkL and type(Fs) == 'table' then for _, F in ipairs(Fs) do pcall(delfile, F) end end
+--         if delfolder then pcall(delfolder, Path) end
+--     else
+--         if not (isfile and isfile(Path)) then return false, 'Không thấy file: ' .. Path end
+--         Ok, E = pcall(delfile, Path)
+--     end
+--     if not Ok then return false, tostring(E) end
+--     if BgUrlMap[Name] then BgUrlMap[Name] = nil SaveUrlMap() end
+--     local Info = Library:GetBackgroundInfo()
+--     if Info and Info.File and Info.File.Name == Name and Info.File.Kind == Kind then
+--         Library:RemoveBackground()
+--     end
+--     return true
+-- end
+
+
 function Library:DeleteBackground(Kind, Name)
-    if not delfile then return false, 'Executor thiếu delfile' end
     Name = tostring(Name or '')
     if Name == '' then return false, 'Chưa chọn file' end
     local IsDir = Name:sub(-1) == '/'
     local Path = (Kind == 'anivid' and BG_VID_DIR or BG_IMG_DIR) .. '/' .. (IsDir and Name:sub(1, -2) or Name)
-    local Ok, E = true, nil
-    if IsDir then
-        if not (isfolder and isfolder(Path)) then return false, 'Không thấy thư mục: ' .. Path end
-        local OkL, Fs = pcall(listfiles, Path)
-        if OkL and type(Fs) == 'table' then for _, F in ipairs(Fs) do pcall(delfile, F) end end
-        if delfolder then pcall(delfolder, Path) end
-    else
-        if not (isfile and isfile(Path)) then return false, 'Không thấy file: ' .. Path end
-        Ok, E = pcall(delfile, Path)
-    end
+    if not ((isfile and isfile(Path)) or (isfolder and isfolder(Path))) then return false, 'Không thấy: ' .. Path end
+    local Ok, E = Library:MoveToTrash(Path, IsDir and 'frames' or (Kind == 'anivid' and 'video' or 'img'))
     if not Ok then return false, tostring(E) end
     if BgUrlMap[Name] then BgUrlMap[Name] = nil SaveUrlMap() end
     local Info = Library:GetBackgroundInfo()
@@ -6226,6 +6297,7 @@ function Library:DeleteBackground(Kind, Name)
     end
     return true
 end
+
 function Library:PreviewUrlBackground(Url)
     if not (getcustomasset and writefile) then return false, 'Executor thiếu getcustomasset/writefile' end
     Url = tostring(Url or ''):gsub('^%s+', ''):gsub('%s+$', '')
@@ -6733,8 +6805,17 @@ end
 
     
 
+    local function MinWOf(Base) return (Base > BASE_WINDOW_W) and 500 or 360 end
+
     local function SetWindowWidth(Base)
+        local WasMin = (CurBase + UserDW) <= MinWOf(CurBase)     -- đang ở mức nhỏ nhất của tab cũ
         CurBase = Base
+        local Mn = MinWOf(Base)
+        if WasMin then
+            UserDW = Mn - Base                                   -- sang tab mới cũng ở mức nhỏ nhất của tab đó
+        else
+            UserDW = math.max(UserDW, Mn - Base)                 -- không để thấp hơn mức nhỏ nhất của tab mới
+        end
         Layout(0.25)
     end
 
