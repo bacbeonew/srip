@@ -6593,7 +6593,7 @@ end
         local H, D = WindowHeight, WindowHeight - 375
         local W = math.max((CurBase > BASE_WINDOW_W) and 500 or 360, CurBase + UserDW)
         WindowWidth = W
-        local Narrow = W < 520 or (NarrowPref and CurBase <= BASE_WINDOW_W)
+        local Narrow = W < 520 or NarrowPref
         local SW = Narrow and 48 or 170
         FullSize = UDim2.new(0, W, 0, H)
         local W0 = Main.Size.X.Offset
@@ -6874,7 +6874,7 @@ end
 
 
                 Layout()
-                if CurBase <= BASE_WINDOW_W then NarrowPref = WindowWidth < 520 end   -- chỉ tab đơn mới ghi nhớ chế độ icon
+                NarrowPref = WindowWidth < 520
                 DX = A.X * (WindowWidth - W0) * S
             end
             Main.Position = UDim2.new(Pos0.X.Scale, Pos0.X.Offset + DX, Pos0.Y.Scale, Pos0.Y.Offset + DY)
