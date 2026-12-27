@@ -3501,35 +3501,50 @@ function Library:DestroyUI()
 end
 -- ===== HẾT UI ẢO XEM TRƯỚC MÀU =====
 ------------------
--- ===================== CSS: hiệu ứng giao diện (tuyết, hover, click) =====================
+
+
+
+
+
+-- ===================== CSS: hiệu ứng giao diện =====================
 local CSS_DIR = 'BB/css'
 local CSS_AUTO = CSS_DIR .. '/_autoload.txt'
 local CSS_DEFAULT = {
-    Snow  = { On = false, Count = 30, Speed = 1, Size = 3, Alpha = 0.3, Wind = 0.3, Color = { 255, 255, 255 } },
-    Hover = { On = false, Color = { 255, 255, 255 }, Add = 1 },
-    Click = { On = false, Style = 'ripple', Color = { 255, 255, 255 }, Time = 0.45 },
+    Snow   = { On = false, Count = 30, Speed = 1, Size = 3, Alpha = 0.3, Wind = 0.3, Color = { 255, 255, 255 } },
+    Hover  = { On = false, Color = { 255, 255, 255 }, Add = 1, Glow = 0.8, Shine = false },
+    Click  = { On = false, Style = 'ripple', Color = { 255, 255, 255 }, Time = 0.45 },
+    Cap    = { On = false },
+    Neon   = { On = false, Colors = { { 255, 70, 70 }, { 70, 255, 140 } }, Speed = 0.6 },
+    Border = { On = false, Color = { 255, 255, 255 }, Width = 2, Speed = 0.5, Groups = true },
 }
 
 Library.CSSPresets = {
     ['Noel (tuyết nhẹ)'] = {
-        Snow  = { On = true, Count = 28, Speed = 0.8, Size = 3, Alpha = 0.25, Wind = 0.25, Color = { 255, 255, 255 } },
-        Hover = { On = true, Color = { 255, 90, 90 }, Add = 1 },
-        Click = { On = true, Style = 'ripple', Color = { 255, 255, 255 }, Time = 0.5 },
+        Snow   = { On = true, Count = 40, Speed = 0.8, Size = 4, Alpha = 0.1, Wind = 0.25, Color = { 255, 255, 255 } },
+        Hover  = { On = true, Color = { 255, 70, 70 }, Add = 1, Glow = 0.8, Shine = true },
+        Click  = { On = true, Style = 'ripple', Color = { 255, 255, 255 }, Time = 0.5 },
+        Cap    = { On = true },
+        Neon   = { On = true, Colors = { { 255, 70, 70 }, { 70, 255, 140 }, { 255, 255, 255 } }, Speed = 0.5 },
+        Border = { On = true, Color = { 255, 255, 255 }, Width = 2, Speed = 0.4, Groups = true },
+    },
+    ['Neon (hover sáng + vệt quét)'] = {
+        Hover  = { On = true, Color = { 0, 255, 255 }, Add = 1, Glow = 0.75, Shine = true },
+        Neon   = { On = true, Colors = { { 0, 255, 255 }, { 255, 255, 255 } }, Speed = 0.6 },
+        Border = { On = true, Color = { 0, 255, 255 }, Width = 2, Speed = 0.5, Groups = true },
     },
     ['Tuyết dày'] = {
         Snow = { On = true, Count = 75, Speed = 1.3, Size = 4, Alpha = 0.15, Wind = 0.6, Color = { 235, 245, 255 } },
     },
     ['Chỉ hover sáng'] = {
-        Hover = { On = true, Color = { 120, 220, 255 }, Add = 1 },
+        Hover = { On = true, Color = { 120, 220, 255 }, Add = 1, Glow = 0.75, Shine = false },
     },
     ['Ripple xanh'] = {
         Click = { On = true, Style = 'ripple', Color = { 80, 160, 255 }, Time = 0.55 },
     },
     ['Flash nhanh'] = {
-        Hover = { On = true, Color = { 255, 255, 255 }, Add = 1 },
+        Hover = { On = true, Color = { 255, 255, 255 }, Add = 1, Glow = 0.85, Shine = false },
         Click = { On = true, Style = 'flash', Color = { 255, 255, 255 }, Time = 0.25 },
     },
-    ['Tắt hết'] = {},
 }
 
 local function CssColor(C, Def)
@@ -3546,10 +3561,16 @@ local function CssNum(V, Def, Lo, Hi)
 end
 local function MergeCSS(T)
     T = type(T) == 'table' and T or {}
-    local S = type(T.Snow) == 'table' and T.Snow or {}
-    local H = type(T.Hover) == 'table' and T.Hover or {}
-    local C = type(T.Click) == 'table' and T.Click or {}
+    local function Sec(K) return type(T[K]) == 'table' and T[K] or {} end
+    local S, H, C, Cp, N, B = Sec('Snow'), Sec('Hover'), Sec('Click'), Sec('Cap'), Sec('Neon'), Sec('Border')
     local D = CSS_DEFAULT
+    local Cols = {}
+    if type(N.Colors) == 'table' then
+        for I = 1, math.min(#N.Colors, 4) do Cols[#Cols + 1] = CssColor(N.Colors[I], { 255, 255, 255 }) end
+    end
+    if #Cols == 0 then
+        for _, c in ipairs(D.Neon.Colors) do Cols[#Cols + 1] = { c[1], c[2], c[3] } end
+    end
     return {
         Snow = {
             On = S.On == true, Count = math.floor(CssNum(S.Count, D.Snow.Count, 5, 150)),
@@ -3557,22 +3578,35 @@ local function MergeCSS(T)
             Alpha = CssNum(S.Alpha, D.Snow.Alpha, 0, 0.9), Wind = CssNum(S.Wind, D.Snow.Wind, -2, 2),
             Color = CssColor(S.Color, D.Snow.Color)
         },
-        Hover = { On = H.On == true, Color = CssColor(H.Color, D.Hover.Color), Add = CssNum(H.Add, D.Hover.Add, 0, 4) },
+        Hover = {
+            On = H.On == true, Color = CssColor(H.Color, D.Hover.Color), Add = CssNum(H.Add, D.Hover.Add, 0, 4),
+            Glow = CssNum(H.Glow, D.Hover.Glow, 0, 1), Shine = H.Shine == true
+        },
         Click = {
             On = C.On == true, Style = (C.Style == 'flash') and 'flash' or 'ripple',
             Color = CssColor(C.Color, D.Click.Color), Time = CssNum(C.Time, D.Click.Time, 0.1, 1.5)
+        },
+        Cap = { On = Cp.On == true },
+        Neon = { On = N.On == true, Colors = Cols, Speed = CssNum(N.Speed, D.Neon.Speed, 0.1, 3) },
+        Border = {
+            On = B.On == true, Color = CssColor(B.Color, D.Border.Color), Width = CssNum(B.Width, D.Border.Width, 1, 5),
+            Speed = CssNum(B.Speed, D.Border.Speed, 0.1, 3), Groups = B.Groups ~= false
         },
     }
 end
 
 local CSSCur, CSSName = MergeCSS({}), nil
+local RunSvc = game:GetService('RunService')
 
+local function CssRoot()
+    return CoreGui:FindFirstChild(UIName) or (gethui and gethui():FindFirstChild(UIName)) or nil
+end
 local function CssMain()
-    local UI = CoreGui:FindFirstChild(UIName)
+    local UI = CssRoot()
     return UI and UI:FindFirstChild('Main')
 end
 
--- ---- tuyết ----
+-- ---- tuyết rơi ----
 local SnowGui, SnowConn
 local function SnowStop()
     if SnowConn then SnowConn:Disconnect() SnowConn = nil end
@@ -3584,7 +3618,7 @@ local function SnowStart(C)
     if not Main then return end
     SnowGui = Utility:Create('Frame', {
         Name = 'BBHSnow', Parent = Main, BackgroundTransparency = 1, BorderSizePixel = 0,
-        Size = UDim2.new(1, 0, 1, 0), ClipsDescendants = true, ZIndex = 5, Active = false
+        Size = UDim2.new(1, 0, 1, 0), ClipsDescendants = true, ZIndex = 50, Active = false
     }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }) })
     local Col = Color3.fromRGB(C.Color[1], C.Color[2], C.Color[3])
     local Flakes = {}
@@ -3593,13 +3627,13 @@ local function SnowStart(C)
         local F = Utility:Create('Frame', {
             Name = 'BBHSnowFlake', Parent = SnowGui, BackgroundColor3 = Col, BorderSizePixel = 0, Active = false,
             BackgroundTransparency = math.clamp(C.Alpha + math.random() * 0.15, 0, 0.95),
-            Size = UDim2.fromOffset(Sz, Sz), ZIndex = 5
+            Size = UDim2.fromOffset(Sz, Sz), ZIndex = 50
         }, { Utility:Create('UICorner', { CornerRadius = UDim.new(1, 0) }) })
         Flakes[I] = { F = F, X = math.random() * 600, Y = math.random() * 375,
                       V = (0.5 + math.random()) * 28, P = math.random() * 6.28, A = 4 + math.random() * 8 }
     end
     local T = 0
-    SnowConn = game:GetService('RunService').RenderStepped:Connect(function(Dt)
+    SnowConn = RunSvc.RenderStepped:Connect(function(Dt)
         if not SnowGui or not SnowGui.Parent then SnowStop() return end
         T = T + Dt
         local W, H = math.max(Main.Size.X.Offset, 50), math.max(Main.Size.Y.Offset, 30)
@@ -3613,6 +3647,152 @@ local function SnowStart(C)
     end)
 end
 
+-- ---- tuyết đọng trên nút ----
+local CapList = {}
+local function CapClear()
+    for _, C in ipairs(CapList) do if C.Parent then C:Destroy() end end
+    CapList = {}
+end
+local function CapAdd(Btn)
+    local Target = Btn.Parent
+    if not Target or Target:FindFirstChild('BBHCssCap') then return end
+    if Target:FindFirstChildWhichIsA('UIListLayout') or Target:FindFirstChildWhichIsA('UIGridLayout') then return end
+    if Target.Size.X.Scale == 0 and Target.Size.X.Offset > 0 and Target.Size.X.Offset < 80 then return end
+    local White = Color3.fromRGB(245, 250, 255)
+    local Cap = Utility:Create('Frame', {
+        Name = 'BBHCssCap', Parent = Target, BackgroundTransparency = 1, BorderSizePixel = 0, Active = false,
+        Size = UDim2.new(1, 0, 0, 8), Position = UDim2.new(0, 0, 0, 0), ZIndex = Target.ZIndex + 22
+    })
+    Utility:Create('Frame', {
+        Name = 'BBHCssCapBar', Parent = Cap, BackgroundColor3 = White, BorderSizePixel = 0, Active = false,
+        Size = UDim2.new(0.92, 0, 0, 3), Position = UDim2.new(0.04, 0, 0, 0), ZIndex = Cap.ZIndex
+    }, { Utility:Create('UICorner', { CornerRadius = UDim.new(1, 0) }) })
+    for _ = 1, 3 do
+        local S = math.random(6, 10)
+        Utility:Create('Frame', {
+            Name = 'BBHCssCapBump', Parent = Cap, BackgroundColor3 = White, BorderSizePixel = 0, Active = false,
+            Size = UDim2.fromOffset(S, S), Position = UDim2.new(0.08 + math.random() * 0.75, 0, 0, 0), ZIndex = Cap.ZIndex
+        }, { Utility:Create('UICorner', { CornerRadius = UDim.new(1, 0) }) })
+    end
+    CapList[#CapList + 1] = Cap
+end
+
+-- ---- chữ neon (tên tab, tiêu đề group) ----
+local NeonConn
+local NeonList = setmetatable({}, { __mode = 'k' })
+local function NeonAdd(I)
+    if not I:IsA('TextLabel') then return end
+    local N = I.Name
+    if N == 'GroupTitleText' or N == 'WideTitleText' or N:sub(-10) == 'ButtonText' then NeonList[I] = true end
+end
+local function NeonStop()
+    if NeonConn then NeonConn:Disconnect() NeonConn = nil end
+    for L in pairs(NeonList) do
+        if L.Parent and L:GetAttribute('CssTC') ~= nil then
+            L.TextColor3 = L:GetAttribute('CssTC')
+            L.TextStrokeColor3 = L:GetAttribute('CssSC')
+            L.TextStrokeTransparency = L:GetAttribute('CssST')
+            L:SetAttribute('CssTC', nil) L:SetAttribute('CssSC', nil) L:SetAttribute('CssST', nil)
+        end
+    end
+end
+local function NeonStart(C)
+    NeonStop()
+    local Acc = 0
+    NeonConn = RunSvc.Heartbeat:Connect(function(Dt)
+        Acc = Acc + Dt
+        if Acc < 0.06 then return end
+        Acc = 0
+        local T, Cols = os.clock(), C.Colors
+        local n = #Cols
+        for L in pairs(NeonList) do
+            if L.Parent then
+                if L:GetAttribute('CssTC') == nil then
+                    L:SetAttribute('CssTC', L.TextColor3)
+                    L:SetAttribute('CssSC', L.TextStrokeColor3)
+                    L:SetAttribute('CssST', L.TextStrokeTransparency)
+                end
+                local x = (T * C.Speed + L.AbsolutePosition.Y / 160) % n
+                local i = math.floor(x)
+                local f = x - i
+                local A, B = Cols[i + 1], Cols[(i + 1) % n + 1]
+                local Col = Color3.new(
+                    (A[1] + (B[1] - A[1]) * f) / 255, (A[2] + (B[2] - A[2]) * f) / 255, (A[3] + (B[3] - A[3]) * f) / 255)
+                L.TextColor3 = Col
+                L.TextStrokeColor3 = Col
+                L.TextStrokeTransparency = 0.55
+            end
+        end
+    end)
+end
+
+-- ---- vệt sáng chạy quanh viền UI / group ----
+local BorderConn
+local BorderObjs = {}
+local function BorderStop()
+    if BorderConn then BorderConn:Disconnect() BorderConn = nil end
+    for _, O in ipairs(BorderObjs) do if O.Parent then O:Destroy() end end
+    BorderObjs = {}
+end
+local function BorderAddGroup(G, C)
+    local St = G:FindFirstChild('GroupBgStroke')
+    if not St or St:FindFirstChild('BBHCssGrad') then return end
+    local Base = St.Color
+    local Hi = Color3.fromRGB(C.Color[1], C.Color[2], C.Color[3])
+    BorderObjs[#BorderObjs + 1] = Utility:Create('UIGradient', {
+        Name = 'BBHCssGrad', Parent = St,
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Base), ColorSequenceKeypoint.new(0.4, Base),
+            ColorSequenceKeypoint.new(0.5, Hi),
+            ColorSequenceKeypoint.new(0.6, Base), ColorSequenceKeypoint.new(1, Base)
+        })
+    })
+end
+local function BorderStart(C)
+    BorderStop()
+    local Main = CssMain()
+    if not Main then return end
+    local Hi = Color3.fromRGB(C.Color[1], C.Color[2], C.Color[3])
+    local Frame = Utility:Create('Frame', {
+        Name = 'BBHCssBorder', Parent = Main, BackgroundTransparency = 1, BorderSizePixel = 0, Active = false,
+        Size = UDim2.new(1, 0, 1, 0), ZIndex = 60
+    }, {
+        Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }),
+        Utility:Create('UIStroke', { Name = 'BBHCssBorderStroke', ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = C.Width, Color = Hi }, {
+            Utility:Create('UIGradient', {
+                Name = 'BBHCssBorderGrad',
+                Transparency = NumberSequence.new({
+                    NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.35, 1),
+                    NumberSequenceKeypoint.new(0.5, 0),
+                    NumberSequenceKeypoint.new(0.65, 1), NumberSequenceKeypoint.new(1, 1)
+                })
+            })
+        })
+    })
+    BorderObjs[#BorderObjs + 1] = Frame
+    BorderObjs[#BorderObjs + 1] = Frame.BBHCssBorderStroke.BBHCssBorderGrad
+    if C.Groups then
+        local UI = CssRoot()
+        if UI then
+            for _, I in ipairs(UI:GetDescendants()) do
+                if I:IsA('Frame') and I:GetAttribute('IsGroup') then BorderAddGroup(I, C) end
+            end
+        end
+    end
+    local T0 = os.clock()
+    BorderConn = RunSvc.Heartbeat:Connect(function()
+        local R = ((os.clock() - T0) * C.Speed * 360) % 360
+        for I = #BorderObjs, 1, -1 do
+            local O = BorderObjs[I]
+            if O.Parent then
+                if O:IsA('UIGradient') then O.Rotation = R end
+            else
+                table.remove(BorderObjs, I)
+            end
+        end
+    end)
+end
+
 -- ---- hover / click trên nút ----
 local FxHooked = setmetatable({}, { __mode = 'k' })
 local FxConn
@@ -3622,7 +3802,9 @@ local function FxSkip(Btn)
         return true
     end
     local P = Btn.Parent
-    return not (P and P:IsA('Frame'))        -- bỏ nút nằm trong danh sách cuộn
+    if not (P and P:IsA('Frame')) then return true end          -- bỏ nút nằm trong danh sách cuộn
+    if P:FindFirstChildWhichIsA('UIListLayout') or P:FindFirstChildWhichIsA('UIGridLayout') then return true end
+    return false
 end
 local function FxColor(C) return Color3.fromRGB(C[1], C[2], C[3]) end
 
@@ -3635,17 +3817,54 @@ local function FxHook(Btn)
         local H = CSSCur.Hover
         if not H.On then return end
         local S = Target:FindFirstChildWhichIsA('UIStroke')
-        if not S or S:GetAttribute('CssOn') then return end
-        S:SetAttribute('CssOn', true)
-        S:SetAttribute('CssC', S.Color)
-        S:SetAttribute('CssT', S.Thickness)
-        Utility:Tween(S, { Color = FxColor(H.Color), Thickness = S.Thickness + H.Add }, 0.15)
+        if S and not S:GetAttribute('CssOn') then
+            S:SetAttribute('CssOn', true)
+            S:SetAttribute('CssC', S.Color)
+            S:SetAttribute('CssT', S.Thickness)
+            Utility:Tween(S, { Color = FxColor(H.Color), Thickness = S.Thickness + H.Add }, 0.15)
+        end
+        if H.Glow < 1 then                                       -- lớp màu sáng phủ lên nút
+            local G = Target:FindFirstChild('BBHCssGlow')
+            if not G then
+                G = Utility:Create('Frame', {
+                    Name = 'BBHCssGlow', Parent = Target, BorderSizePixel = 0, Active = false,
+                    BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, 0), ZIndex = Target.ZIndex + 1
+                }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }) })
+            end
+            G.BackgroundColor3 = FxColor(H.Color)
+            Utility:Tween(G, { BackgroundTransparency = H.Glow }, 0.15)
+        end
+        if H.Shine and not Target:GetAttribute('CssShine') then  -- vệt sáng quét ngang
+            Target:SetAttribute('CssShine', true)
+            local Box = Utility:Create('Frame', {
+                Name = 'BBHCssFx', Parent = Target, BackgroundTransparency = 1, BorderSizePixel = 0, Active = false,
+                ClipsDescendants = true, Size = UDim2.new(1, 0, 1, 0), ZIndex = Target.ZIndex + 21
+            }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }) })
+            local Bar = Utility:Create('Frame', {
+                Name = 'BBHCssShine', Parent = Box, BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, Active = false,
+                Size = UDim2.new(0.5, 0, 1, 0), Position = UDim2.new(-0.6, 0, 0, 0), ZIndex = Box.ZIndex
+            }, {
+                Utility:Create('UIGradient', {
+                    Transparency = NumberSequence.new({
+                        NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.35), NumberSequenceKeypoint.new(1, 1)
+                    })
+                })
+            })
+            Utility:Tween(Bar, { Position = UDim2.new(1.1, 0, 0, 0) }, 0.75)
+            task.delay(0.8, function()
+                Box:Destroy()
+                if Target then Target:SetAttribute('CssShine', nil) end
+            end)
+        end
     end)
     Btn.MouseLeave:Connect(function()
         local S = Target:FindFirstChildWhichIsA('UIStroke')
-        if not S or not S:GetAttribute('CssOn') then return end
-        S:SetAttribute('CssOn', nil)
-        Utility:Tween(S, { Color = S:GetAttribute('CssC'), Thickness = S:GetAttribute('CssT') }, 0.2)
+        if S and S:GetAttribute('CssOn') then
+            S:SetAttribute('CssOn', nil)
+            Utility:Tween(S, { Color = S:GetAttribute('CssC'), Thickness = S:GetAttribute('CssT') }, 0.2)
+        end
+        local G = Target:FindFirstChild('BBHCssGlow')
+        if G then Utility:Tween(G, { BackgroundTransparency = 1 }, 0.2) end
     end)
 
     Btn.MouseButton1Down:Connect(function()
@@ -3674,15 +3893,27 @@ local function FxHook(Btn)
         end
         task.delay(C.Time + 0.05, function() if Box then Box:Destroy() end end)
     end)
+
+    if CSSCur.Cap.On then CapAdd(Btn) end
 end
 
 local function EnsureFx()
-    local UI = CoreGui:FindFirstChild(UIName)
+    local UI = CssRoot()
     if not UI then return end
-    for _, I in ipairs(UI:GetDescendants()) do FxHook(I) end
+    for _, I in ipairs(UI:GetDescendants()) do
+        FxHook(I)
+        NeonAdd(I)
+    end
     if not FxConn then
         FxConn = UI.DescendantAdded:Connect(function(I)
-            task.defer(function() if I.Parent then FxHook(I) end end)
+            task.defer(function()
+                if not I.Parent then return end
+                FxHook(I)
+                NeonAdd(I)
+                if CSSCur.Border.On and CSSCur.Border.Groups and I:IsA('Frame') and I:GetAttribute('IsGroup') then
+                    BorderAddGroup(I, CSSCur.Border)
+                end
+            end)
         end)
     end
 end
@@ -3691,8 +3922,18 @@ end
 function Library:ApplyCSS(T, Name)
     CSSCur = MergeCSS(T)
     CSSName = Name
-    if CSSCur.Snow.On then SnowStart(CSSCur.Snow) else SnowStop() end
-    if CSSCur.Hover.On or CSSCur.Click.On then EnsureFx() end
+    SnowStop() CapClear() NeonStop() BorderStop()
+    local C = CSSCur
+    if C.Hover.On or C.Click.On or C.Cap.On or C.Neon.On or C.Border.On then EnsureFx() end
+    if C.Snow.On then
+        SnowStart(C.Snow)
+        if not SnowGui then Library:CreateBadNotification('CSS', 'Không tìm thấy cửa sổ UI để rơi tuyết.', 5) end
+    end
+    if C.Cap.On then
+        for B in pairs(FxHooked) do if B.Parent then CapAdd(B) end end
+    end
+    if C.Neon.On then NeonStart(C.Neon) end
+    if C.Border.On then BorderStart(C.Border) end
     return true
 end
 function Library:GetCSS() return MergeCSS(CSSCur) end
@@ -3773,11 +4014,29 @@ end
 
 local PrevDestroyCSS = Library.DestroyUI
 function Library:DestroyUI()
-    SnowStop()
+    SnowStop() CapClear() NeonStop() BorderStop()
     if FxConn then FxConn:Disconnect() FxConn = nil end
     PrevDestroyCSS(self)
 end
 -- ===== HẾT CSS =====
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 function Library:CreateWindow(HubName, GameName, IntroText, IntroIcon, ImprovePerformance, ConfigFolder, Theme)
     local ImprovePerformance = ImprovePerformance or false
