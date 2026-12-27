@@ -6002,6 +6002,9 @@ end
 
 -- Source: link http(s) tới file .gif, hoặc tên file .gif nằm trong BB/background/anivid
 -- Name: tên thư mục frame (do người dùng đặt). Gọi trong task.spawn.
+
+
+    
 function Library:GifToFrames(Source, Name)
     if not (writefile and readfile and isfile and makefolder and isfolder) then
         return false, 'Executor thiếu writefile/makefolder'
@@ -6079,6 +6082,36 @@ function Library:GifToFrames(Source, Name)
     return true, N, Name
 end
 
+
+-- Tải link: GIF -> cắt frame, ảnh -> lưu vào img. Trả về: true,'gif',số frame,tên | true,'image',tên file | false,lý do
+function Library:DownloadMedia(Url, Name)
+    Url = (tostring(Url or ''):gsub('%s', ''))
+    if not Url:match('^https?://') then return false, 'Link phải bắt đầu bằng http:// hoặc https://' end
+    local Data, Err = Download(Url)
+    if not Data then return false, 'Không tải được: ' .. tostring(Err) end
+    local Ext, K = SniffFile(Data)
+    if Ext == 'gif' then
+        Name = tostring(Name or '')
+        if Name:gsub('%s', '') == '' then
+            local Stem = (Url:gsub('[?#].*$', '')):match('([^/]+)$') or 'gif'
+            Name = (Stem:gsub('%.%w+$', ''))
+        end
+        local Ok, N, Final = Library:GifToFrames(Url, Name)
+        if not Ok then return false, N end
+        return true, 'gif', N, Final
+    elseif K == 'image' then
+        local Ok, Res, Saved = Library:SetUrlBackground(Url, true)
+        if not Ok then return false, Res end
+        return true, 'image', Saved
+    elseif K == 'video' then
+        return false, 'Roblox không phát được video ngoài. Hãy đổi file sang GIF rồi dán link GIF.'
+    end
+    return false, 'Định dạng chưa hỗ trợ (chỉ GIF, PNG, JPG, BMP). Link phải là file trực tiếp, không phải trang web.'
+end
+
+
+
+
 function Library:SetFrameBackground(Name)
     if not (getcustomasset and readfile and isfile) then return false, 'Executor thiếu getcustomasset/readfile' end
     Name = (tostring(Name or ''):gsub('/$', ''))
@@ -6129,7 +6162,7 @@ function Library:ListBackgrounds(Kind)
         else
             local Ext = Name and Name:match('%.(%w+)$')
             Ext = Ext and Ext:lower()
-            if Ext and ((Video and (VID_EXT[Ext] or VID_CONV[Ext] or Ext == 'gif')) or (not Video and IMG_EXT[Ext])) then
+            if Ext and ((Video and Ext == 'gif') or (not Video and IMG_EXT[Ext])) then
                 Out[#Out + 1] = Name
             end
         end
@@ -6208,6 +6241,7 @@ function Library:SetFileBackground(Kind, Name)
     local Ext, K = SniffFile(Data)
     if not Ext then return false, 'Không nhận ra định dạng file' end
     if K == 'no' then return false, Ext:upper() .. ' Roblox không hiển thị được. Dùng PNG/JPG hoặc MP4/WEBM' end
+    if K == 'video' then return false, 'Roblox không phát được file video ngoài. Hãy đổi sang GIF rồi cắt thành frame.' end
     if (K == 'video') ~= Video then
         return false, 'File này là ' .. K .. ', hãy bỏ vào thư mục ' .. (K == 'video' and 'anivid' or 'img')
     end
@@ -6462,7 +6496,7 @@ end
                     c.Size = UDim2.new(0, BW + Extra, c.Size.Y.Scale, c.Size.Y.Offset)
                     HookWidth(c)
                     StretchHolder(c, Extra)
-                elseif RX >= 370 and BW < 380 and not c:IsA('TextLabel') then
+                elseif RX >= 370 and BW < 380 then
                     c.Position = UDim2.new(0, BX + Extra, c.Position.Y.Scale, c.Position.Y.Offset)
                     CtrlX = math.min(CtrlX, BX - AX * BW + Extra)
                 end
@@ -6509,7 +6543,7 @@ end
     local LayoutToken = 0
     local function Layout(Time)
         local H, D = WindowHeight, WindowHeight - 375
-        local W = math.max(360, CurBase + UserDW)
+        local W = math.max((CurBase > BASE_WINDOW_W) and 520 or 360, CurBase + UserDW)
         WindowWidth = W
         local Narrow = W < 520 or NarrowPref                  -- hẹp hơn số này thì sidebar chỉ còn icon
         local SW = Narrow and 48 or 170
@@ -6786,7 +6820,11 @@ end
                 Layout()
                 DY = A.Y * (WindowHeight - H0) * S
             else
-                UserDW = math.clamp(DW0 + D.X / S, 360 - CurBase, 1100 - 840)   -- 840 = rộng tab group, để mọi tab dùng chung ngưỡng tối đa
+
+                local MinW = (CurBase > BASE_WINDOW_W) and 520 or 360
+                UserDW = math.clamp(DW0 + D.X / S, MinW - CurBase, 1100 - 840)
+
+
                 Layout()
                 NarrowPref = WindowWidth < 520
                 DX = A.X * (WindowWidth - W0) * S
