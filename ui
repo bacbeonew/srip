@@ -223,6 +223,20 @@ local Themes = {
         PromptColor = Color3.fromRGB(40, 40, 40),
         NotificationColor = Color3.fromRGB(25, 25, 25),
         NotificationUIStrokeColor = Color3.fromRGB(255, 170, 60)
+    },
+    ['Noel'] = {
+        BackgroundColor = Color3.fromRGB(16, 38, 32),
+        SidebarColor = Color3.fromRGB(22, 52, 44),
+        PrimaryTextColor = Color3.fromRGB(250, 250, 250),
+        SecondaryTextColor = Color3.fromRGB(175, 205, 195),
+        UIStrokeColor = Color3.fromRGB(190, 50, 62),
+        PrimaryElementColor = Color3.fromRGB(26, 58, 49),
+        SecondaryElementColor = Color3.fromRGB(38, 78, 66),
+        OtherElementColor = Color3.fromRGB(16, 38, 32),
+        ScrollBarColor = Color3.fromRGB(200, 70, 80),
+        PromptColor = Color3.fromRGB(28, 60, 51),
+        NotificationColor = Color3.fromRGB(16, 38, 32),
+        NotificationUIStrokeColor = Color3.fromRGB(190, 50, 62)
     }
 }
 
@@ -1135,6 +1149,7 @@ local function IsInputBox(Item)
     if InputExact[Item.Name] and Item:IsA('GuiObject') then return true end
     if not (Item:IsA('TextBox') or Item:IsA('TextButton')) then return false end
     local N = Item.Name
+    if N:sub(1, 6) == 'BBHCss' or N:sub(1, 7) == 'BBHSnow' then return true end
     for _, S in ipairs(InputSuffix) do
         if N:sub(-#S) == S then return true end
     end
@@ -3486,6 +3501,283 @@ function Library:DestroyUI()
 end
 -- ===== HẾT UI ẢO XEM TRƯỚC MÀU =====
 ------------------
+-- ===================== CSS: hiệu ứng giao diện (tuyết, hover, click) =====================
+local CSS_DIR = 'BB/css'
+local CSS_AUTO = CSS_DIR .. '/_autoload.txt'
+local CSS_DEFAULT = {
+    Snow  = { On = false, Count = 30, Speed = 1, Size = 3, Alpha = 0.3, Wind = 0.3, Color = { 255, 255, 255 } },
+    Hover = { On = false, Color = { 255, 255, 255 }, Add = 1 },
+    Click = { On = false, Style = 'ripple', Color = { 255, 255, 255 }, Time = 0.45 },
+}
+
+Library.CSSPresets = {
+    ['Noel (tuyết nhẹ)'] = {
+        Snow  = { On = true, Count = 28, Speed = 0.8, Size = 3, Alpha = 0.25, Wind = 0.25, Color = { 255, 255, 255 } },
+        Hover = { On = true, Color = { 255, 90, 90 }, Add = 1 },
+        Click = { On = true, Style = 'ripple', Color = { 255, 255, 255 }, Time = 0.5 },
+    },
+    ['Tuyết dày'] = {
+        Snow = { On = true, Count = 75, Speed = 1.3, Size = 4, Alpha = 0.15, Wind = 0.6, Color = { 235, 245, 255 } },
+    },
+    ['Chỉ hover sáng'] = {
+        Hover = { On = true, Color = { 120, 220, 255 }, Add = 1 },
+    },
+    ['Ripple xanh'] = {
+        Click = { On = true, Style = 'ripple', Color = { 80, 160, 255 }, Time = 0.55 },
+    },
+    ['Flash nhanh'] = {
+        Hover = { On = true, Color = { 255, 255, 255 }, Add = 1 },
+        Click = { On = true, Style = 'flash', Color = { 255, 255, 255 }, Time = 0.25 },
+    },
+    ['Tắt hết'] = {},
+}
+
+local function CssColor(C, Def)
+    if type(C) == 'table' then
+        local R, G, B = tonumber(C[1]), tonumber(C[2]), tonumber(C[3])
+        if R and G and B then return { math.clamp(R, 0, 255), math.clamp(G, 0, 255), math.clamp(B, 0, 255) } end
+    end
+    return { Def[1], Def[2], Def[3] }
+end
+local function CssNum(V, Def, Lo, Hi)
+    V = tonumber(V)
+    if not V then return Def end
+    return math.clamp(V, Lo, Hi)
+end
+local function MergeCSS(T)
+    T = type(T) == 'table' and T or {}
+    local S = type(T.Snow) == 'table' and T.Snow or {}
+    local H = type(T.Hover) == 'table' and T.Hover or {}
+    local C = type(T.Click) == 'table' and T.Click or {}
+    local D = CSS_DEFAULT
+    return {
+        Snow = {
+            On = S.On == true, Count = math.floor(CssNum(S.Count, D.Snow.Count, 5, 150)),
+            Speed = CssNum(S.Speed, D.Snow.Speed, 0.2, 4), Size = CssNum(S.Size, D.Snow.Size, 1, 8),
+            Alpha = CssNum(S.Alpha, D.Snow.Alpha, 0, 0.9), Wind = CssNum(S.Wind, D.Snow.Wind, -2, 2),
+            Color = CssColor(S.Color, D.Snow.Color)
+        },
+        Hover = { On = H.On == true, Color = CssColor(H.Color, D.Hover.Color), Add = CssNum(H.Add, D.Hover.Add, 0, 4) },
+        Click = {
+            On = C.On == true, Style = (C.Style == 'flash') and 'flash' or 'ripple',
+            Color = CssColor(C.Color, D.Click.Color), Time = CssNum(C.Time, D.Click.Time, 0.1, 1.5)
+        },
+    }
+end
+
+local CSSCur, CSSName = MergeCSS({}), nil
+
+local function CssMain()
+    local UI = CoreGui:FindFirstChild(UIName)
+    return UI and UI:FindFirstChild('Main')
+end
+
+-- ---- tuyết ----
+local SnowGui, SnowConn
+local function SnowStop()
+    if SnowConn then SnowConn:Disconnect() SnowConn = nil end
+    if SnowGui then SnowGui:Destroy() SnowGui = nil end
+end
+local function SnowStart(C)
+    SnowStop()
+    local Main = CssMain()
+    if not Main then return end
+    SnowGui = Utility:Create('Frame', {
+        Name = 'BBHSnow', Parent = Main, BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 1, 0), ClipsDescendants = true, ZIndex = 5, Active = false
+    }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }) })
+    local Col = Color3.fromRGB(C.Color[1], C.Color[2], C.Color[3])
+    local Flakes = {}
+    for I = 1, C.Count do
+        local Sz = C.Size * (0.6 + math.random() * 0.8)
+        local F = Utility:Create('Frame', {
+            Name = 'BBHSnowFlake', Parent = SnowGui, BackgroundColor3 = Col, BorderSizePixel = 0, Active = false,
+            BackgroundTransparency = math.clamp(C.Alpha + math.random() * 0.15, 0, 0.95),
+            Size = UDim2.fromOffset(Sz, Sz), ZIndex = 5
+        }, { Utility:Create('UICorner', { CornerRadius = UDim.new(1, 0) }) })
+        Flakes[I] = { F = F, X = math.random() * 600, Y = math.random() * 375,
+                      V = (0.5 + math.random()) * 28, P = math.random() * 6.28, A = 4 + math.random() * 8 }
+    end
+    local T = 0
+    SnowConn = game:GetService('RunService').RenderStepped:Connect(function(Dt)
+        if not SnowGui or not SnowGui.Parent then SnowStop() return end
+        T = T + Dt
+        local W, H = math.max(Main.Size.X.Offset, 50), math.max(Main.Size.Y.Offset, 30)
+        for _, S in ipairs(Flakes) do
+            S.Y = S.Y + S.V * C.Speed * Dt
+            S.X = S.X + (C.Wind * 12 + math.sin(T * 1.3 + S.P) * S.A) * Dt
+            if S.Y > H then S.Y = -6 S.X = math.random() * W end
+            if S.X > W + 6 then S.X = -6 elseif S.X < -6 then S.X = W + 6 end
+            S.F.Position = UDim2.fromOffset(S.X, S.Y)
+        end
+    end)
+end
+
+-- ---- hover / click trên nút ----
+local FxHooked = setmetatable({}, { __mode = 'k' })
+local FxConn
+local function FxSkip(Btn)
+    local N = Btn.Name
+    if N:sub(1, 8) == 'UIResize' or N == 'UIHeightBar' or N == 'UIWidthBar' or N == 'UIResetSize' or N:sub(1, 6) == 'BBHCss' then
+        return true
+    end
+    local P = Btn.Parent
+    return not (P and P:IsA('Frame'))        -- bỏ nút nằm trong danh sách cuộn
+end
+local function FxColor(C) return Color3.fromRGB(C[1], C[2], C[3]) end
+
+local function FxHook(Btn)
+    if FxHooked[Btn] or not (Btn:IsA('TextButton') or Btn:IsA('ImageButton')) or FxSkip(Btn) then return end
+    FxHooked[Btn] = true
+    local Target = Btn.Parent
+
+    Btn.MouseEnter:Connect(function()
+        local H = CSSCur.Hover
+        if not H.On then return end
+        local S = Target:FindFirstChildWhichIsA('UIStroke')
+        if not S or S:GetAttribute('CssOn') then return end
+        S:SetAttribute('CssOn', true)
+        S:SetAttribute('CssC', S.Color)
+        S:SetAttribute('CssT', S.Thickness)
+        Utility:Tween(S, { Color = FxColor(H.Color), Thickness = S.Thickness + H.Add }, 0.15)
+    end)
+    Btn.MouseLeave:Connect(function()
+        local S = Target:FindFirstChildWhichIsA('UIStroke')
+        if not S or not S:GetAttribute('CssOn') then return end
+        S:SetAttribute('CssOn', nil)
+        Utility:Tween(S, { Color = S:GetAttribute('CssC'), Thickness = S:GetAttribute('CssT') }, 0.2)
+    end)
+
+    Btn.MouseButton1Down:Connect(function()
+        local C = CSSCur.Click
+        if not C.On or not Target.Parent then return end
+        local Col = FxColor(C.Color)
+        local Box = Utility:Create('Frame', {
+            Name = 'BBHCssFx', Parent = Target, BorderSizePixel = 0, Active = false,
+            BackgroundColor3 = Col, BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 1, 0), ClipsDescendants = true, ZIndex = Target.ZIndex + 20
+        }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5) }) })
+        if C.Style == 'flash' then
+            Box.BackgroundTransparency = 0.6
+            Utility:Tween(Box, { BackgroundTransparency = 1 }, C.Time)
+        else
+            local M = Library:GetGuiMouse()
+            local Abs, Sz = Target.AbsolutePosition, Target.AbsoluteSize
+            if Sz.X < 1 or Sz.Y < 1 then Box:Destroy() return end
+            local Dot = Utility:Create('Frame', {
+                Name = 'BBHCssDot', Parent = Box, AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, Active = false,
+                BackgroundColor3 = Col, BackgroundTransparency = 0.55, ZIndex = Box.ZIndex,
+                Position = UDim2.fromScale(math.clamp((M.X - Abs.X) / Sz.X, 0, 1), math.clamp((M.Y - Abs.Y) / Sz.Y, 0, 1)),
+                Size = UDim2.fromScale(0, 0)
+            }, { Utility:Create('UICorner', { CornerRadius = UDim.new(1, 0) }) })
+            Utility:Tween(Dot, { Size = UDim2.fromScale(2.4, 2.4 * Sz.X / Sz.Y), BackgroundTransparency = 1 }, C.Time)
+        end
+        task.delay(C.Time + 0.05, function() if Box then Box:Destroy() end end)
+    end)
+end
+
+local function EnsureFx()
+    local UI = CoreGui:FindFirstChild(UIName)
+    if not UI then return end
+    for _, I in ipairs(UI:GetDescendants()) do FxHook(I) end
+    if not FxConn then
+        FxConn = UI.DescendantAdded:Connect(function(I)
+            task.defer(function() if I.Parent then FxHook(I) end end)
+        end)
+    end
+end
+
+-- ---- API ----
+function Library:ApplyCSS(T, Name)
+    CSSCur = MergeCSS(T)
+    CSSName = Name
+    if CSSCur.Snow.On then SnowStart(CSSCur.Snow) else SnowStop() end
+    if CSSCur.Hover.On or CSSCur.Click.On then EnsureFx() end
+    return true
+end
+function Library:GetCSS() return MergeCSS(CSSCur) end
+function Library:CleanCSSName(N)
+    N = (tostring(N or ''):gsub('[^%w%-_ ]', '_'))
+    return (N:gsub('^%s+', ''):gsub('%s+$', ''))
+end
+local function CssPath(N) return CSS_DIR .. '/' .. N .. '.json' end
+local function CssEnsureDir()
+    if isfolder and makefolder then
+        for _, P in ipairs({ 'BB', CSS_DIR }) do if not isfolder(P) then pcall(makefolder, P) end end
+    end
+end
+function Library:ListCSS()
+    local Out = {}
+    CssEnsureDir()
+    if not listfiles then return Out end
+    local Ok, Fs = pcall(listfiles, CSS_DIR)
+    if not Ok or type(Fs) ~= 'table' then return Out end
+    for _, F in ipairs(Fs) do
+        local N = tostring(F):gsub('\\', '/'):match('([^/]+)%.json$')
+        if N then Out[#Out + 1] = N end
+    end
+    table.sort(Out)
+    return Out
+end
+function Library:SaveCSS(Name, T)
+    Name = Library:CleanCSSName(Name)
+    if Name == '' then return false, 'Chưa có tên CSS' end
+    CssEnsureDir()
+    local Ok, E = pcall(writefile, CssPath(Name), HttpService:JSONEncode(MergeCSS(T or CSSCur)))
+    if not Ok then return false, tostring(E) end
+    return true, Name
+end
+function Library:LoadCSS(Name)
+    Name = Library:CleanCSSName(Name)
+    if Name == '' or not (isfile and isfile(CssPath(Name))) then return false, 'Không thấy CSS: ' .. Name end
+    local Ok, T = pcall(function() return HttpService:JSONDecode(readfile(CssPath(Name))) end)
+    if not Ok or type(T) ~= 'table' then return false, 'File CSS hỏng' end
+    Library:ApplyCSS(T, Name)
+    return true, Name
+end
+function Library:DeleteCSS(Name)
+    Name = Library:CleanCSSName(Name)
+    local P = CssPath(Name)
+    if not (isfile and isfile(P)) then return false, 'Không thấy CSS: ' .. Name end
+    if Library.MoveToTrash then return Library:MoveToTrash(P, 'css') end
+    pcall(delfile, P)
+    return true
+end
+function Library:ExportCSS(T)
+    return HttpService:JSONEncode(MergeCSS(T or CSSCur))
+end
+function Library:ImportCSS(Text)
+    local Ok, T = pcall(function() return HttpService:JSONDecode(tostring(Text or '')) end)
+    if not Ok or type(T) ~= 'table' then return false, 'JSON không hợp lệ' end
+    return true, MergeCSS(T)
+end
+function Library:GetCSSAutoLoad()
+    if isfile and isfile(CSS_AUTO) then
+        local Ok, N = pcall(readfile, CSS_AUTO)
+        if Ok and isfile(CssPath(N)) then return N end
+    end
+    return nil
+end
+function Library:SetCSSAutoLoad(Name)
+    if not Name then
+        if isfile and isfile(CSS_AUTO) then pcall(delfile, CSS_AUTO) end
+        return
+    end
+    CssEnsureDir()
+    pcall(writefile, CSS_AUTO, Library:CleanCSSName(Name))
+end
+function Library:AutoLoadCSS()
+    local N = Library:GetCSSAutoLoad()
+    if N then return Library:LoadCSS(N) end
+end
+
+local PrevDestroyCSS = Library.DestroyUI
+function Library:DestroyUI()
+    SnowStop()
+    if FxConn then FxConn:Disconnect() FxConn = nil end
+    PrevDestroyCSS(self)
+end
+-- ===== HẾT CSS =====
 
 function Library:CreateWindow(HubName, GameName, IntroText, IntroIcon, ImprovePerformance, ConfigFolder, Theme)
     local ImprovePerformance = ImprovePerformance or false
