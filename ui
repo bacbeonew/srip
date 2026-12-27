@@ -5631,13 +5631,14 @@ local FrameToken = 0
 -- thư mục nền có sẵn (không cần link): BB/background/img  và  BB/background/anivid
 local BG_ROOT = 'BB/background'
 local BG_IMG_DIR, BG_VID_DIR = BG_ROOT .. '/img', BG_ROOT .. '/anivid'
+local BG_TRASH = BG_ROOT .. '/trash'
 local IMG_EXT = { png = true, jpg = true, jpeg = true, bmp = true }
 local VID_EXT = { mp4 = true, webm = true, ogv = true }
 local VID_CONV = { mov = true, m4v = true, mkv = true }     -- copy sang đuôi Roblox đọc được
 
 local function EnsureBgDirs()
     if not (isfolder and makefolder) then return false end
-    for _, P in ipairs({ 'BB', BG_ROOT, BG_IMG_DIR, BG_VID_DIR }) do
+    for _, P in ipairs({ 'BB', BG_ROOT, BG_IMG_DIR, BG_VID_DIR, BG_TRASH }) do
         if not isfolder(P) then pcall(makefolder, P) end
     end
     return true
@@ -6012,7 +6013,7 @@ function Library:GifToFrames(Source, Name)
     Source = (tostring(Source or ''):gsub('^%s+', ''):gsub('%s+$', ''))
     if Source == '' then return false, 'Chưa có link hoặc file GIF.' end
 
-    local Data, Err
+    local Data, Err, SrcFile
     if Source:match('^https?://') then
         Data, Err = Download(Source)
         if not Data then return false, 'Không tải được: ' .. tostring(Err) end
@@ -6020,6 +6021,7 @@ function Library:GifToFrames(Source, Name)
         local Path = BG_VID_DIR .. '/' .. Source
         if not isfile(Path) then return false, 'Không thấy file: ' .. Path end
         Data = readfile(Path)
+        SrcFile = Path
     end
     if Data:sub(1, 3) ~= 'GIF' then
         return false, 'Đây không phải GIF. Roblox không giải mã được mp4/webm/mov/mkv/webp/apng nên không tách frame được. Video thì tải thẳng vào list anivid (phát trực tiếp, không giới hạn độ dài); muốn cắt frame thì đổi file sang GIF trước.'
@@ -6032,13 +6034,13 @@ function Library:GifToFrames(Source, Name)
         return false, ('GIF dài %.1fs, tối đa %ds.'):format(Total / 100, Library.GifMaxSec)
     end
 
-    local Dir = BG_VID_DIR .. '/' .. Name
-    if isfolder(Dir) then
-        local OkL, Old = pcall(listfiles, Dir)
-        if OkL and type(Old) == 'table' then for _, F in ipairs(Old) do pcall(delfile, F) end end
-    else
-        pcall(makefolder, Dir)
+    local NameBase, Num = Name, 1
+    while isfolder(BG_VID_DIR .. '/' .. Name) do
+        Num = Num + 1
+        Name = NameBase .. '_' .. Num
     end
+    local Dir = BG_VID_DIR .. '/' .. Name
+    pcall(makefolder, Dir)
 
     local Step = math.ceil(Count / Library.GifMaxFrames)
     local NKeep = math.ceil(Count / Step)
@@ -6057,6 +6059,23 @@ function Library:GifToFrames(Source, Name)
     end)
     if not Ok2 then return false, 'Cắt frame lỗi: ' .. tostring(Err2) end
     pcall(writefile, Dir .. '/meta.json', HttpService:JSONEncode({ n = N, d = Delays, w = TW, h = TH }))
+
+    -- cất GIF gốc vào BB/background/trash (không đè nếu trùng tên)
+    pcall(function()
+        local Stem = (SrcFile and SrcFile:match('([^/]+)$')) or (Name .. '.gif')
+        local B0, E0 = Stem:match('^(.*)%.(%w+)$')
+        if not B0 then B0, E0 = Stem, 'gif' end
+        local Dst = BG_TRASH .. '/' .. B0 .. '.' .. E0
+        local K = 1
+        while isfile(Dst) do
+            K = K + 1
+            Dst = BG_TRASH .. '/' .. B0 .. '_' .. K .. '.' .. E0
+        end
+        writefile(Dst, Data)
+        if SrcFile and delfile then delfile(SrcFile) end
+    end)
+
+
     return true, N, Name
 end
 
