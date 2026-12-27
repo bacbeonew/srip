@@ -6487,6 +6487,7 @@ end
     local function StretchHolder(Hd, Extra)
         local Kids = Hd:GetChildren()
         local CtrlX = math.huge
+        local Shifted = {}
         for _, c in ipairs(Kids) do
             if c:IsA('GuiObject') and c.Size.X.Scale == 0
                 and (c:GetAttribute('BW') ~= nil or c.Position.X.Scale == 0) then
@@ -6500,12 +6501,14 @@ end
                 elseif RX >= 370 and BW < 380 then
                     local PW = Hd:GetAttribute('BW') or 410
                     c.Position = UDim2.new(1, BX - PW, c.Position.Y.Scale, c.Position.Y.Offset)   -- khoá vào cạnh phải
+                    c.Size = UDim2.new(0, BW, c.Size.Y.Scale, c.Size.Y.Offset)   -- trả về độ rộng gốc
+                    Shifted[c] = true
                     CtrlX = math.min(CtrlX, BX - AX * BW + Extra)
                 end
             end
         end
         for _, c in ipairs(Kids) do
-            if (c:IsA('TextLabel') or c:IsA('TextButton')) and c.Text ~= '' and c:GetAttribute('BW') then
+            if (c:IsA('TextLabel') or c:IsA('TextButton')) and c.Text ~= '' and c:GetAttribute('BW') and not Shifted[c] then
                 local BW, BX = c:GetAttribute('BW'), c:GetAttribute('BX')
                 local W = (BW >= 380) and (BW + Extra) or BW
                 if CtrlX < math.huge and BX < CtrlX then W = math.min(W, CtrlX - BX - 8) end
