@@ -1215,7 +1215,7 @@ local function IsProtected(Item)
 end
 
 -- độ trong RIÊNG của từng khung (nil = theo thanh Transparency chung)
-local PanelT = {}   -- ví dụ PanelT.SearchBar = 0.4
+local PanelT = { SearchBar = 0.35, KeybindPanel = 0.35 }   -- có giá trị riêng nên thanh chung không ảnh hưởng
 
 local function ResolveT(Item, T)
     for PanelName, V in next, PanelT do
@@ -1271,10 +1271,22 @@ function Library:SetTransparency(Transparency, NotificationBool)
         end)
     end
 
-    if NotificationBool then
-        NotificationTransparency = T      -- khung prompt/thông báo không bị tàng hình
+
+end
+
+
+function Library:SetNotificationTransparency(Value)
+    NotificationTransparency = math.clamp(tonumber(Value) or 0, 0, 0.95)
+    for _, Root in ipairs({ CoreGui, gethui and gethui() or nil }) do
+        local G = Root and Root:FindFirstChild('BBH | Notifications')
+        if G then
+            for _, I in ipairs(G:GetDescendants()) do
+                if I:IsA('Frame') and I.Name == 'Card' then I.BackgroundTransparency = NotificationTransparency end
+            end
+        end
     end
 end
+
 
 -- Chẩn đoán: in ra các khung còn đặc (BackgroundTransparency < 0.5)
 function Library:DebugTransparency()
@@ -6129,9 +6141,28 @@ function Library:SetFrameBackground(Name)
     PendingFile = { Kind = 'anivid', Name = Name .. '/' }
     local R1, R2 = ShowBackground(Assets[1], 'image')
     if not R1 then return R1, R2 end
+
+
+
     FrameToken = FrameToken + 1
     local My = FrameToken
+    -- giữ sẵn mọi frame trong bộ nhớ để lúc phát không bị chớp
+    local Cache = Utility:Create('Frame', {
+        Name = 'BBHFrameCache', Parent = BackgroundImage, Size = UDim2.fromOffset(2, 2),
+        BackgroundTransparency = 1, ClipsDescendants = true
+    })
+    local Lbls = {}
+    for I, A in ipairs(Assets) do
+        Lbls[I] = Utility:Create('ImageLabel', {
+            Parent = Cache, Size = UDim2.fromOffset(2, 2), BackgroundTransparency = 1,
+            Image = A, ImageTransparency = 0.99
+        })
+    end
+    pcall(function() game:GetService('ContentProvider'):PreloadAsync(Lbls) end)
+    if My ~= FrameToken then return true, 'frames' end
     task.spawn(function()
+
+
         local I = 1
         while My == FrameToken and BackgroundImage and BackgroundImage.Parent do
             BackgroundImage.Image = Assets[I]
