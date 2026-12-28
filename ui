@@ -5596,12 +5596,12 @@ local function BuildKbRow(Entry)
 
         for I, Spec in ipairs(Links) do
             local Wrap = Utility:Create('Frame', {
-                Name = 'KbLinkWrap', Parent = KbBody, BackgroundTransparency = 1, BorderSizePixel = 0,
-                LayoutOrder = Base + I, Size = UDim2.new(1, 0, 0, 34), Visible = Entry.LinkOpen == true, ZIndex = 502
+LayoutOrder = Base + I, Size = UDim2.new(1, 0, 0, Entry.LinkOpen and 34 or 0), ClipsDescendants = true,
+Visible = Entry.LinkOpen == true, ZIndex = 502
             })
             local Inner = Utility:Create('Frame', {
                 Name = 'KbLinkInner', Parent = Wrap, BackgroundColor3 = Theme.PrimaryElementColor, BorderSizePixel = 0,
-                Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -12, 1, 0), ZIndex = 502
+                Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -12, 0, 34), ZIndex = 502
             }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
             Utility:Create('Frame', {
                 Name = 'KbLinkRail', Parent = Inner, BackgroundColor3 = KbLinkColor(), BorderSizePixel = 0,
@@ -5667,10 +5667,25 @@ local function BuildKbRow(Entry)
             table.insert(Entry.LinkRows, Wrap)
         end
 
+        local Token = 0
         Icon.MouseButton1Click:Connect(function()
             Entry.LinkOpen = not Entry.LinkOpen
-            for _, W in ipairs(Wraps) do W.Visible = Entry.LinkOpen end
-            Icon.BackgroundTransparency = Entry.LinkOpen and 0.65 or 1
+            Token = Token + 1
+            local T = Token
+            Utility:Tween(Icon, {BackgroundTransparency = Entry.LinkOpen and 0.65 or 1}, 0.15)
+            for _, W in ipairs(Wraps) do
+                if Entry.LinkOpen then
+                    W.Visible = true
+                    Utility:Tween(W, {Size = UDim2.new(1, 0, 0, 34)}, 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+                else
+                    Utility:Tween(W, {Size = UDim2.new(1, 0, 0, 0)}, 0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+                end
+            end
+            if not Entry.LinkOpen then
+                task.delay(0.2, function()
+                    if T == Token then for _, W in ipairs(Wraps) do W.Visible = false end end
+                end)
+            end
         end)
         Library:AttachTooltip(Icon, 'Bấm để mở / đóng phần chỉnh đi kèm')
     end
@@ -5679,17 +5694,25 @@ end
 local function RefreshKbPanel()
     if not KbBody or not KbBody.Parent then return end
     for _, E in ipairs(KeybindEntries) do
-        if not E.Row then BuildKbRow(E) end
-        local Ok, Key = pcall(E.GetKey)
-        E.KeyLabel.Text = (Ok and Key and tostring(Key) ~= '') and tostring(Key) or 'None' --'?'
-        E.KeyLabel.BackgroundColor3 = Theme.SecondaryElementColor
-        E.KeyLabel.TextColor3 = Theme.SecondaryTextColor
-        local On = false
-        if E.GetState then
-            local Ok2, State = pcall(E.GetState)
-            On = Ok2 and State == true
+        if not E.Row and not E.Failed then
+            local Ok, Err = pcall(BuildKbRow, E)
+            if not Ok then
+                warn('[BBH Keybind] ' .. tostring(Err))
+                if not E.KeyLabel then E.Failed = true end
+            end
         end
-        E.NameLabel.TextColor3 = On and KbAccent or Theme.PrimaryTextColor
+        if E.KeyLabel then
+            local Ok, Key = pcall(E.GetKey)
+            E.KeyLabel.Text = (Ok and Key and tostring(Key) ~= '') and tostring(Key) or 'None'
+            E.KeyLabel.BackgroundColor3 = Theme.SecondaryElementColor
+            E.KeyLabel.TextColor3 = Theme.SecondaryTextColor
+            local On = false
+            if E.GetState then
+                local Ok2, State = pcall(E.GetState)
+                On = Ok2 and State == true
+            end
+            E.NameLabel.TextColor3 = On and KbAccent or Theme.PrimaryTextColor
+        end
     end
     KbEmpty.Visible = #KeybindEntries == 0
 end
