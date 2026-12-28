@@ -1,5 +1,17 @@
 -- // Services
+-- local CoreGui = game:GetService('CoreGui')
 local CoreGui = game:GetService('CoreGui')
+do
+    local ok = pcall(function()
+        local t = Instance.new('ScreenGui')
+        t.Parent = CoreGui
+        t:Destroy()
+    end)
+    if not ok and gethui then
+        local ok2, h = pcall(gethui)
+        if ok2 and h then CoreGui = h end
+    end
+end
 local TweenService = game:GetService('TweenService')
 local UserInputService = game:GetService('UserInputService')
 local RunService = game:GetService('RunService')
@@ -4312,8 +4324,8 @@ function Library:CreateWindow(HubName, GameName, IntroText, IntroIcon, ImprovePe
 
 
     local Container = Utility:Create('ScreenGui', {
-        Name = UIName,
-        Parent = CoreGui
+        Name = UIName
+  
     }, {
         Utility:Create('Frame', {
             Name = 'Main',
@@ -4358,7 +4370,15 @@ function Library:CreateWindow(HubName, GameName, IntroText, IntroIcon, ImprovePe
             })
         }),
     })
-
+do
+    local ok = pcall(function() Container.Parent = CoreGui end)
+    if not ok or Container.Parent ~= CoreGui then
+        local ok2 = pcall(function() Container.Parent = (gethui and gethui()) end)
+        if not ok2 or not Container.Parent then
+            Container.Parent = game:GetService('Players').LocalPlayer:WaitForChild('PlayerGui')
+        end
+    end
+end
     local Main = Container.Main
     Main.ClipsDescendants = true
     --Utility:EnableDragging(Container.Main)
