@@ -19,7 +19,19 @@ local RunId = env.MyHubRunId
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local CoreGui = game:GetService("CoreGui")
+-- local CoreGui = game:GetService("CoreGui")
+local CoreGui = game:GetService('CoreGui')
+do
+    local ok = pcall(function()
+        local t = Instance.new('ScreenGui')
+        t.Parent = CoreGui
+        t:Destroy()
+    end)
+    if not ok and gethui then
+        local ok2, h = pcall(gethui)
+        if ok2 and h then CoreGui = h end
+    end
+end
 
 local Player = Players.LocalPlayer
 local UIName = "BBH | MyHub"
@@ -49,9 +61,10 @@ local ConfigPath = "BB/" .. CurrentGame
 
 
 for _, Path in ipairs({ "BB", ConfigPath }) do
-    if not isfolder(Path) then makefolder(Path) end
+    pcall(function()
+        if not isfolder(Path) then makefolder(Path) end
+    end)
 end
-
 
 
 
@@ -169,10 +182,21 @@ if ok and info and info.Name then
 elseif game.Name ~= "" and game.Name ~= "Game" then
     GameName = game.Name
 end
-
+local function FindUI(Timeout)
+    local t0 = os.clock()
+    repeat
+        local g = CoreGui:FindFirstChild(UIName)
+            or (gethui and gethui():FindFirstChild(UIName))
+            or Player:FindFirstChild('PlayerGui') and Player.PlayerGui:FindFirstChild(UIName)
+        if g then return g end
+        task.wait(0.1)
+    until os.clock() - t0 >= (Timeout or 10)
+    return nil
+end
 -- Căn giữa UI (chạy song song, bắt khung ngay khi lib vừa tạo xong)
 task.spawn(function()
-    local Gui = CoreGui:WaitForChild(UIName)
+local Gui = FindUI(10)
+if not Gui then return end
     local Main = Gui:WaitForChild("Main")
     Gui.IgnoreGuiInset = true
     Main.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -190,8 +214,8 @@ local Window = Library:CreateWindow(
     "Default"
 )
 do  -- ẩn UI trong lúc màn load đang chạy
-    local g = CoreGui:WaitForChild(UIName)
-    g.Enabled = false
+    local g = FindUI(10)
+    if g then g.Enabled = false end
 end
 local HttpService = game:GetService('HttpService')
 do
@@ -345,6 +369,8 @@ ExecSection:CreateLabel('Client: ' .. ExecClient)
 ExecSection:CreateLabel('Client version: ' .. ExecVersion)
 ExecSection:CreateLabel('Script version: ' .. SCRIPT_VERSION)
 
+
+local UserInputService = game:GetService('UserInputService')
 -- Test result: kiểm tra executor có hỗ trợ các hàm script cần không
 local TESTS = {
     { 'loadstring',          { 'loadstring' } },
@@ -367,6 +393,19 @@ local TESTS = {
     { 'fireclickdetector',    { 'fireclickdetector' } },
     { 'hookfunction',         { 'hookfunction' } },
     { 'getrawmetatable',      { 'getrawmetatable' } },
+    { 'isfolder',             { 'isfolder' } },
+    { 'delfolder',            { 'delfolder' } },
+    { 'getnamecallmethod',    { 'getnamecallmethod' } },
+    { 'newcclosure',          { 'newcclosure' } },
+    { 'checkcaller',          { 'checkcaller' } },
+    { 'decompile',            { 'decompile' } },
+    { 'getcallingscript',     { 'getcallingscript' } },
+    { 'VirtualInputManager',  nil, function() return (pcall(function() Instance.new('VirtualInputManager'):Destroy() end)) end },
+    { 'string.pack (GIF)',    nil, function() return type(string.pack) == 'function' end },
+    { 'bit32 (GIF)',          nil, function() return type(bit32) == 'table' end },
+    { 'Touch (điện thoại)',   nil, function() return UserInputService.TouchEnabled end },
+    { 'Keyboard',             nil, function() return UserInputService.KeyboardEnabled end },
+    { 'Mouse',                nil, function() return UserInputService.MouseEnabled end },
 
 }
 
@@ -383,8 +422,13 @@ local function RunTest()
     local Lines, Pass = {}, 0
     for _, T in ipairs(TESTS) do
         local Has = false
-        for _, Path in ipairs(T[2]) do
-            if typeof(ResolvePath(Path)) == 'function' then Has = true break end
+        if T[3] then
+            local Ok, R = pcall(T[3])
+            Has = Ok and R and true or false
+        else
+            for _, Path in ipairs(T[2]) do
+                if typeof(ResolvePath(Path)) == 'function' then Has = true break end
+            end
         end
         if Has then Pass += 1 end
         Lines[#Lines + 1] = (Has and '✅   ' or '❌   ') .. T[1]
@@ -508,11 +552,18 @@ local function JoinPlace(Raw)
 end
 
 local GameIdText, JobIdText = '', ''
-ServerSection:CreateTextbox('Game ID', 'Place ID', function(V) GameIdText = V end, { Save = false })
+local function CopyText(Text, Label)
+    local Ok = setclipboard and pcall(setclipboard, tostring(Text))
+    if Ok then Library:CreateNotification('Copy', 'Đã copy ' .. Label .. ': ' .. tostring(Text), 3)
+    else Library:CreateBadNotification('Copy', 'Executor không hỗ trợ setclipboard.', 3) end
+end
+
+ServerSection:CreateTextbox('Game ID', 'Place ID', function(V) GameIdText = V end, { Save = false, ClearOnFocus = false })
 Library:IgnoreConfig('Game ID')
 ServerSection:CreateButton('Join game (theo ID)', function() JoinPlace(GameIdText) end)
+ServerSection:CreateButton('Copy Game ID (game hiện tại)', function() CopyText(game.PlaceId, 'Game ID') end)
 
-ServerSection:CreateTextbox('Job ID', 'Job ID của server', function(V) JobIdText = V end, { Save = false })
+ServerSection:CreateTextbox('Job ID', 'Job ID của server', function(V) JobIdText = V end, { Save = false, ClearOnFocus = false })
 Library:IgnoreConfig('Job ID')
 ServerSection:CreateButton('Join server (theo Job ID)', function()
     local J = tostring(JobIdText or ''):gsub('%s', '')
@@ -525,6 +576,7 @@ ServerSection:CreateButton('Join server (theo Job ID)', function()
         end
     })
 end)
+ServerSection:CreateButton('Copy Job ID (server hiện tại)', function() CopyText(game.JobId, 'Job ID') end)
 
 -- ===== DANH SÁCH GAME (có thanh search, bấm vào dòng để join) =====
 local GameWG = MainTab:CreateWideGroup('Games', 230, 'Search game...')
@@ -2456,6 +2508,7 @@ local function CaptureOriginal()
         local A = SlotAnim(An, Slot)
         if A then AnimOrig[Slot] = A.AnimationId end
     end
+
 end
 
 local function RefreshAnimate()
@@ -2695,7 +2748,7 @@ local function BuildAnimConfig(Tab, Rig, Collect, Apply)
     local Sec = Group:CreateSection('Config Manager')
 
     local NameStr, Selected = '', ''
-    Sec:CreateTextbox('Anim config name', 'Input', function(V) NameStr = Clean(V) end)
+    Sec:CreateTextbox('Anim config name', 'Input', function(V) NameStr = Clean(V) end, { Save = false, ClearOnFocus = false })
 
     local Drop = Sec:CreateDropdown('Anim configs', ListCfg(), nil, 0.25, function(V) Selected = V end)
     local function Refresh()
@@ -2746,7 +2799,7 @@ local function BuildAnimConfig(Tab, Rig, Collect, Apply)
         Library:CreatePrompt('TwoButton', 'Delete Config', 'Delete "' .. Target .. '"?', {
             'No', function() end,
             'Yes', function()
-                pcall(delfile, PathOf(Target))
+                pcall(Library.MoveToTrash, Library, PathOf(Target), 'config')
                 if GetAuto() == Target then pcall(delfile, AutoFile) ShowAuto() end
                 Refresh()
             end
@@ -2802,7 +2855,68 @@ local function BuildAnimConfig(Tab, Rig, Collect, Apply)
     end
 end
 
+-- ===================== MY EMOTE (nhập ID) =====================
+local MY_FILE = 'BB/my_emotes.json'
+local MyEmotes = {}                       -- [Tên] = { Id = số, Rig = 'R6' | 'R15' }
+local function RegisterMy(Name, Id, Rig)
+    MyEmotes[Name] = { Id = Id, Rig = Rig }
+    if Rig == 'R6' then R6Emotes[Name] = E6(Id, 1, 0) else Emotes[Name] = Id end
+end
+do
+    if isfile(MY_FILE) then
+        local Ok, D = pcall(function() return HttpService:JSONDecode(readfile(MY_FILE)) end)
+        if Ok and type(D) == 'table' then
+            for N, V in pairs(D) do
+                if type(V) == 'table' and tonumber(V.Id) and (V.Rig == 'R6' or V.Rig == 'R15') then
+                    RegisterMy(N, tonumber(V.Id), V.Rig)
+                end
+            end
+        end
+    end
+end
+local function SaveMy() pcall(writefile, MY_FILE, HttpService:JSONEncode(MyEmotes)) end
+local function MyNames(Rig)
+    local O = {}
+    for N, V in pairs(MyEmotes) do if V.Rig == Rig then O[#O + 1] = N end end
+    table.sort(O)
+    return O
+end
 
+-- trả về (hợp lệ?, 'R6'/'R15'/nil nếu không đoán được rig)
+local function CheckEmoteId(Id)
+    local Url = 'rbxassetid://' .. string.format('%.0f', Id)
+    local Kf
+    local Ok = pcall(function()
+        Kf = game:GetService('KeyframeSequenceProvider'):GetKeyframeSequenceAsync(Url)
+    end)
+    if Ok and Kf then
+        local R15, R6 = false, false
+        for _, D in ipairs(Kf:GetDescendants()) do
+            if D:IsA('Pose') then
+                local N = D.Name
+                if N == 'UpperTorso' or N == 'LowerTorso' or N == 'RightUpperArm' or N == 'LeftUpperLeg' then R15 = true
+                elseif N == 'Torso' or N == 'Right Arm' or N == 'Left Leg' then R6 = true end
+            end
+        end
+        pcall(function() Kf:Destroy() end)
+        if R15 then return true, 'R15' end
+        if R6 then return true, 'R6' end
+        return true, nil
+    end
+    -- không đọc được keyframe: thử load animation thật
+    local H = GetHum()
+    if not H then return false end
+    local Loader = H:FindFirstChildOfClass('Animator') or H
+    local A = Instance.new('Animation')
+    A.AnimationId = Url
+    local T
+    if not pcall(function() T = Loader:LoadAnimation(A) end) or not T then return false end
+    local T0 = os.clock()
+    while T.Length <= 0 and os.clock() - T0 < 3 do task.wait(0.1) end
+    local Len = T.Length
+    pcall(function() T:Destroy() end)
+    return Len > 0, nil
+end
 
 
 
@@ -2811,6 +2925,7 @@ function BuildAnimationTab(Tab)
     --if Rig == 'R15' then Library:SetConfigScope(false) end   -- R15 không lưu config
     Library:SetConfigScope(false)          -- animation không lưu vào config chính / theme
     local Ctl = { Slots6 = {}, Slots15 = {}, From15 = {} }   -- giữ các nút để config nạp lại được
+    local Refreshers = {}
 
     -- ===== R6: bảng + set animation =====
     if Rig == 'R6' then
@@ -2848,11 +2963,23 @@ function BuildAnimationTab(Tab)
                 ScheduleR6()
             end)
         end
+        Refreshers[#Refreshers + 1] = function()
+            local C = { 'Default' }
+            for _, N in ipairs(SortedKeys(R6Emotes)) do C[#C + 1] = N end
+            for _, S in ipairs(R6_ORDER) do if SlotDrops[S] then SlotDrops[S]:UpdateDropdown(C) end end
+        end
     end
 
     -- ================= R15: pack + slot =================
     if Rig == 'R15' then
         local PackNames = SortedKeys(Animations)
+        local function SlotChoices()
+            local C = {}
+            for _, N in ipairs(PackNames) do C[#C + 1] = N end
+            for _, N in ipairs(MyNames('R15')) do C[#C + 1] = N end
+            return C
+        end
+
 
         local function NeedR15()
             if IsR15() then return false end
@@ -2885,16 +3012,25 @@ function BuildAnimationTab(Tab)
         local SlotGroup = Tab:CreateGroup('Custom Slots', 'Left', false)
         local SlotSec = SlotGroup:CreateSection('Lấy từng động tác từ bộ khác')
         for _, Slot in ipairs(SLOT_ORDER) do
-            Ctl.Slots15[Slot] = SlotSec:CreateDropdown(Slot .. ' from', PackNames, nil, 0.25, function(V)
+            Ctl.Slots15[Slot] = SlotSec:CreateDropdown(Slot .. ' from', SlotChoices(), nil, 0.25, function(V)
                 if NeedR15() then return end
                 local D = Animations[V]
                 if D and D[Slot] then
                     AnimCustom[Slot] = D[Slot]
                     Ctl.From15[Slot] = V
                     ApplyAnimations()
+                elseif MyEmotes[V] and MyEmotes[V].Rig == 'R15' then
+                    AnimCustom[Slot] = MyEmotes[V].Id
+                    Ctl.From15[Slot] = V
+                    ApplyAnimations()
                 end
             end)
         end
+        
+        Refreshers[#Refreshers + 1] = function()
+            for _, S in ipairs(SLOT_ORDER) do if Ctl.Slots15[S] then Ctl.Slots15[S]:UpdateDropdown(SlotChoices()) end end
+        end
+
         SlotSec:CreateButton('Clear custom slots', function()
             --table.clear(AnimCustom)
             table.clear(AnimCustom)
@@ -2911,7 +3047,7 @@ function BuildAnimationTab(Tab)
     local EmoteGroup = Tab:CreateGroup('Emotes (' .. Rig .. ')', Side, false)
     local PlaySec = EmoteGroup:CreateSection('Play')
 
-    PlaySec:CreateDropdown('Emote list', EmoteNames, nil, 0.25, function(V)
+    local EmoteDrop = PlaySec:CreateDropdown('Emote list', EmoteNames, nil, 0.25, function(V)
         PlayEmote(V)
     end)
     Library:IgnoreConfig('Emote list')
@@ -2922,7 +3058,11 @@ function BuildAnimationTab(Tab)
     EmoteWG:SetItems(EmoteNames)
     EmoteWG:SetPicker(function(V) PlayEmote(V) end)
 
-
+    Refreshers[#Refreshers + 1] = function()
+        local K = SortedKeys(Src)
+        EmoteDrop:UpdateDropdown(K)
+        EmoteWG:SetItems(K)
+    end
 
     PlaySec:CreateButton('Replay last emote', function()
         if LastEmote then PlayEmote(LastEmote) end
@@ -2945,26 +3085,99 @@ function BuildAnimationTab(Tab)
             if EmoteTrack then EmoteTrack:AdjustSpeed(EmoteSpeed) end
         end)
 
-        -- yêu thích (chỉ R15)
-        local FavGroup = Tab:CreateGroup('Favorites', 'Right', false)
-        local FavSec = FavGroup:CreateSection('Emote yêu thích')
-        local FavDrop = FavSec:CreateDropdown('Favorite list', EmoteFavs, nil, 0.25, function(V)
-            PlayEmote(V)
-        end)
-        Library:IgnoreConfig('Favorite list')
 
-        FavSec:CreateButton('Favorite / Unfavorite last emote', function()
-            if not LastEmote then
-                Library:CreateNotification('Favorite', 'Hãy phát một emote trước.', 3)
+    end
+
+
+    -- ===== Favorites (R6 + R15) =====
+    local function FavList()
+        local O = {}
+        for _, N in ipairs(EmoteFavs) do if Src[N] then O[#O + 1] = N end end
+        return O
+    end
+    local FavGroup = Tab:CreateGroup('Favorites (' .. Rig .. ')', 'Right', false)
+    local FavSec = FavGroup:CreateSection('Emote yêu thích')
+    local FavDrop = FavSec:CreateDropdown('Favorite list', FavList(), nil, 0.25, function(V) PlayEmote(V) end)
+    Library:IgnoreConfig('Favorite list')
+    FavSec:CreateButton('Favorite / Unfavorite last emote', function()
+        if not LastEmote then
+            Library:CreateNotification('Favorite', 'Hãy phát một emote trước.', 3)
+            return
+        end
+        local I = table.find(EmoteFavs, LastEmote)
+        if I then table.remove(EmoteFavs, I) else table.insert(EmoteFavs, LastEmote) end
+        SaveFavs()
+        FavDrop:UpdateDropdown(FavList())
+        Library:CreateNotification('Favorite', (I and 'Đã bỏ: ' or 'Đã thêm: ') .. LastEmote, 3)
+    end)
+
+    -- ===== My Emote: nhập ID =====
+    local function RefreshAll() for _, F in ipairs(Refreshers) do pcall(F) end end
+    local MySide = (Rig == 'R6') and 'Right' or 'Left'
+    local MyGroup = Tab:CreateGroup('My Emote (' .. Rig .. ')', MySide, false)
+    local MySec = MyGroup:CreateSection('Emote của tôi')
+    local MySel, IdText = nil, ''
+    local MyDrop = MySec:CreateDropdown('My emote list', MyNames(Rig), nil, 0.25, function(V)
+        MySel = V
+        PlayEmote(V)
+    end)
+    Library:IgnoreConfig('My emote list')
+    Refreshers[#Refreshers + 1] = function() MyDrop:UpdateDropdown(MyNames(Rig)) end
+
+    MySec:CreateTextbox('Emote ID', 'Nhập ID emote', function(V) IdText = V end, { Save = false })
+        local NameText = ''
+    MySec:CreateTextbox('Tên emote', 'Tên hiển thị (bỏ trống = My + ID)', function(V) NameText = tostring(V or '') end, { Save = false })
+    MySec:CreateButton('Thêm emote từ ID', function()
+        local Id = tonumber((tostring(IdText):gsub('%D', '')))
+        if not Id or Id <= 0 then
+            Library:CreateBadNotification('My Emote', 'Hãy nhập ID (chỉ gồm số).', 4)
+            return
+        end
+        local Name = (NameText:gsub('^%s+', ''):gsub('%s+$', ''))
+        if Name == '' then Name = 'My ' .. string.format('%.0f', Id) end
+        if Src[Name] and not MyEmotes[Name] then
+            Library:CreateBadNotification('My Emote', 'Tên này trùng emote có sẵn, hãy đặt tên khác.', 4)
+            return
+        end
+        if MyEmotes[Name] then
+            Library:CreateNotification('My Emote', 'ID này đã có trong danh sách.', 3)
+            return
+        end
+        task.spawn(function()
+            local Ok, Kind = CheckEmoteId(Id)
+            if not Ok then
+                Library:CreateBadNotification('My Emote', 'Đây không phải ID emote (không tải được animation).', 5)
                 return
             end
-            local I = table.find(EmoteFavs, LastEmote)
-            if I then table.remove(EmoteFavs, I) else table.insert(EmoteFavs, LastEmote) end
-            SaveFavs()
-            FavDrop:UpdateDropdown(EmoteFavs)
-            Library:CreateNotification('Favorite', (I and 'Đã bỏ: ' or 'Đã thêm: ') .. LastEmote, 3)
+            if Kind and Kind ~= Rig then
+                Library:CreateBadNotification('My Emote', 'ID này của ' .. Kind .. ', bạn đang dùng ' .. Rig .. '.', 5)
+                return
+            end
+            RegisterMy(Name, Id, Rig)
+            SaveMy()
+            RefreshAll()
+            Library:CreateNotification('My Emote', 'Đã thêm: ' .. Name, 3)
+            pcall(PlayEmote, Name)
         end)
-    end
+    end)
+    MySec:CreateButton('Xoá emote đang chọn', function()
+        if not MySel or not MyEmotes[MySel] then
+            Library:CreateBadNotification('My Emote', 'Chọn một emote trong My emote list trước.', 4)
+            return
+        end
+        local N = MySel
+        MyEmotes[N] = nil
+        R6Emotes[N] = nil
+        Emotes[N] = nil
+        local I = table.find(EmoteFavs, N)
+        if I then table.remove(EmoteFavs, I) SaveFavs() FavDrop:UpdateDropdown(FavList()) end
+        for S, V in pairs(R6Slots) do if V == N then R6Slots[S] = nil end end
+        MySel = nil
+        SaveMy()
+        RefreshAll()
+    end)
+
+
     -- Library:SetConfigScope(true)
     -- ---------- config animation: lưu gì, nạp lại thế nào ----------
     local function CollectCfg()
@@ -3003,7 +3216,7 @@ function BuildAnimationTab(Tab)
             AnimPack = nil
             if Data.Pack and Animations[Data.Pack] then Ctl.Pack:Set(Data.Pack) end
             for S, N in pairs(From) do
-                if Ctl.Slots15[S] and Animations[N] then Ctl.Slots15[S]:Set(N) end
+                if Ctl.Slots15[S] and (Animations[N] or MyEmotes[N]) then Ctl.Slots15[S]:Set(N) end
             end
             if not Data.Pack and not next(From) then task.spawn(ResetAnimations) end
             Ctl.SpeedOn:Set(Data.SpeedOn == true)
@@ -5599,7 +5812,7 @@ function B.UI(Tab)
     local G3 = Tab:CreateGroup('Build files (3D preview)', 'right', false)
     local S5 = G3:CreateSection('Save / Load')
     local BuildName, SelB = '', ''
-    S5:CreateTextbox('Build name', 'Name', function(v) BuildName = v end)
+    S5:CreateTextbox('Build name', 'Name', function(v) BuildName = v end, { Save = false, ClearOnFocus = false })
     local BuildDrop
     local function RefreshBuilds()
         task.spawn(function()
@@ -5648,7 +5861,7 @@ function B.UI(Tab)
         local T = SelB
         Library:CreatePrompt('TwoButton', 'Delete build', 'Delete "' .. T .. '"?', {
             'No', function() end,
-            'Yes', function() pcall(delfile, DIR .. '/' .. T .. '.json') RefreshBuilds() end
+            'Yes', function() pcall(Library.MoveToTrash, Library, DIR .. '/' .. T .. '.json', 'build') RefreshBuilds() end
         })
     end)
     S5:CreateButton('Refresh builds', RefreshBuilds)
@@ -5884,7 +6097,8 @@ local function SetAntiAfk(On)
     end
     AfkCon = Player.Idled:Connect(function()
         pcall(function()
-            local VIM = Instance.new('VirtualInputManager')
+local okVIM, VIM = pcall(Instance.new, 'VirtualInputManager')
+if not okVIM then VIM = nil end
             VIM:SendMouseButtonEvent(0, 0, 0, true, game, 0)
             VIM:SendMouseButtonEvent(0, 0, 0, false, game, 0)
             VIM:Destroy()
@@ -5924,67 +6138,81 @@ local function SetInstant(On)
 end
 
 -- ===================== DỌN KHI UNLOAD =====================
+
 env.MyHubGeneralCleanup = function()
-    pcall(RunService.UnbindFromRenderStep, RunService, "BBHFov")
+    local function Try(F, ...)
+        local Ok, E = pcall(F, ...)
+        if not Ok then warn('[BBH Cleanup] ' .. tostring(E)) end
+    end
+
+    -- 1) ưu tiên: bay / tàng hình / xuyên tường (1 lỗi ở bước khác không được chặn mấy cái này)
+    FlyOn, NoclipOn, InvisOn = false, false, false
+    Try(StopFly)
+    Try(function() if FlyBV then FlyBV:Destroy() FlyBV = nil end end)
+    Try(function() if FlyBG then FlyBG:Destroy() FlyBG = nil end end)
+    Try(StopFlySound)
+    Try(RestoreCollide)
+    Try(DisableInvis)
+    Try(StopSwim)
+
+    -- 2) phần còn lại
+    Try(RunService.UnbindFromRenderStep, RunService, "BBHFov")
     FovOn = false
-    if workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView = FovDefault end
+    Try(function() if workspace.CurrentCamera then workspace.CurrentCamera.FieldOfView = FovDefault end end)
     ZoomVal = ZoomDefault
-    Player.CameraMaxZoomDistance = ZoomDefault
-    pcall(RunService.UnbindFromRenderStep, RunService, "BBHDay")
-    pcall(RunService.UnbindFromRenderStep, RunService, "BBHInvis")
+    Try(function() Player.CameraMaxZoomDistance = ZoomDefault end)
+    Try(RunService.UnbindFromRenderStep, RunService, "BBHDay")
+    Try(RunService.UnbindFromRenderStep, RunService, "BBHInvis")
     SpeedOn, JumpOn, GravOn = false, false, false
-    NoclipOn, FlyOn, GodOn, AudioOn, DayOn, FbOn, EspOn = false, false, false, false, false, false, false
+    GodOn, AudioOn, DayOn, FbOn, EspOn = false, false, false, false, false
     DayReady = false
     Tp.On = false
     Ride.On = false
-    Ride.Stop()
-    if Ride.DownGui then Ride.DownGui:Destroy() end
+    Try(Ride.Stop)
+    Try(function() if Ride.DownGui then Ride.DownGui:Destroy() end end)
     HoverOn = false
-    RestoreHover()
-    SetAntiAfk(false)
-    SetInstant(false)
-    if env.BBHBlitz and env.BBHBlitz.Cleanup then pcall(env.BBHBlitz.Cleanup) end   
-    if env.BBHNights and env.BBHNights.Cleanup then pcall(env.BBHNights.Cleanup) end 
-    Xray.Disable()
-    StopEmote()
-    Aim.Cleanup()
-    if env.BBHMisc and env.BBHMisc.Cleanup then pcall(env.BBHMisc.Cleanup) end
-    if env.BBHBuild and env.BBHBuild.Cleanup then pcall(env.BBHBuild.Cleanup) end    
+    Try(RestoreHover)
+    Try(SetAntiAfk, false)
+    Try(SetInstant, false)
+    Try(function() if env.BBHBlitz and env.BBHBlitz.Cleanup then env.BBHBlitz.Cleanup() end end)
+    Try(function() if env.BBHNights and env.BBHNights.Cleanup then env.BBHNights.Cleanup() end end)
+    Try(Xray.Disable)
+    Try(StopEmote)
+    Try(Aim.Cleanup)
+    Try(function() if env.BBHMisc and env.BBHMisc.Cleanup then env.BBHMisc.Cleanup() end end)
+    Try(function() if env.BBHBuild and env.BBHBuild.Cleanup then env.BBHBuild.Cleanup() end end)
     AnimSpeedOn = false
-    ResetAnimations()
+    Try(ResetAnimations)
 
-    local h = GetHum()
-    if h then
-        pcall(function() h.WalkSpeed = Defaults.Speed end)
-        pcall(function() SetJump(h, Defaults.Jump) end)
-    end
-    workspace.Gravity = Defaults.Gravity
+    Try(function()
+        local h = GetHum()
+        if h then
+            pcall(function() h.WalkSpeed = Defaults.Speed end)
+            pcall(function() SetJump(h, Defaults.Jump) end)
+        end
+    end)
+    Try(function() workspace.Gravity = Defaults.Gravity end)
 
-    StopSwim()
-    RestoreCollide()
-    StopFly()
-    if FlyBV then FlyBV:Destroy() FlyBV = nil end
-    if FlyBG then FlyBG:Destroy() FlyBG = nil end
-    RestoreGod()
-    DisableInvis()
-    RestoreAudio()
-    RestoreLighting()
-    if OrigClock then Lighting.ClockTime = OrigClock end
-    if EspFolder then EspFolder:Destroy() end
-    for p in pairs(EspExtra) do RemoveEspExtra(p) end
-
+    Try(RestoreGod)
+    Try(RestoreAudio)
+    Try(RestoreLighting)
+    Try(function() if OrigClock then Lighting.ClockTime = OrigClock end end)
+    Try(function() if EspFolder then EspFolder:Destroy() end end)
+    Try(function() for p in pairs(EspExtra) do RemoveEspExtra(p) end end)
 end
-
 -- =====================================================================
 -- UI
 -- =====================================================================
 -- ===================== PIANO (sheet kiểu Virtual Piano) =====================
 local function BuildPianoTab(Tab)
-    local VIM = Instance.new('VirtualInputManager')
+    local okV, VIM = pcall(Instance.new, 'VirtualInputManager')
+    if not okV then
+        VIM = { SendKeyEvent = function() end, Destroy = function() end }
+    end
     local DIR = 'BB/piano'
     
     for _, Pth in ipairs({ 'BB', DIR, 'BB/midi' }) do
-        if not isfolder(Pth) then makefolder(Pth) end
+        pcall(function() if not isfolder(Pth) then makefolder(Pth) end end)
     end
 
   
@@ -6298,7 +6526,7 @@ local function BuildPianoTab(Tab)
     
     local SheetSec = SetGroup:CreateSection('Sheet')
     local Area = SheetSec:CreateTextArea('Sheet', 'Dan sheet vao day, vd: [tu] y t e', function() end, 130)
-    local NameBox = SheetSec:CreateTextbox('Ten sheet', 'Nhap ten de luu', function() end)
+    local NameBox = SheetSec:CreateTextbox('Ten sheet', 'Nhap ten de luu', function() end, { Save = false, ClearOnFocus = false })
 
     SheetSec:CreateButton('Chay sheet trong o nhap', function()
         Play(Convert(Area:Get(), P.Mode, P.Octave))
@@ -6349,7 +6577,7 @@ local function BuildPianoTab(Tab)
         Library:CreatePrompt('TwoButton', 'Delete Sheet', 'Xoa sheet "' .. Target .. '"?', {
             'No', function() end,
             'Yes', function()
-                pcall(delfile, PathOf(Target))
+                pcall(Library.MoveToTrash, Library, PathOf(Target), 'sheet')
                 P.Refresh()
             end
         })
@@ -6595,6 +6823,7 @@ local function BuildSpyTab(Tab)
         Panel:SetText(table.concat(lines, '\n'))
     end)
     Panel:AddButton('Clr Logs', function()
+        Spy.Groups = {}
         table.clear(Spy.Logs); Spy.Selected = nil; Spy.Count = 0
         Panel:ClearLogs(); Panel:SetText('')
         Notify('Đã xoá logs')
@@ -6667,6 +6896,40 @@ local function BuildSpyTab(Tab)
 
     -- ---------- hook ----------
     local Queue = {}
+    local function FP1(v, d)
+        local t = typeof(v)
+        if t == 'table' then
+            if d >= 2 then return '{..}' end
+            local p, n = {}, 0
+            for k, x in next, v do
+                n = n + 1
+                if n > 12 then p[#p + 1] = '..' break end
+                p[#p + 1] = tostring(k) .. '=' .. FP1(x, d + 1)
+            end
+            table.sort(p)
+            return '{' .. table.concat(p, ',') .. '}'
+        elseif t == 'Instance' then return 'I:' .. v:GetFullName()
+        end
+        return t .. ':' .. tostring(v)
+    end
+    local function FP(args)
+        local p = {}
+        for i = 1, math.min(args.n, 10) do p[i] = FP1(args[i], 0) end
+        return args.n .. '|' .. table.concat(p, '|')
+    end
+    local function Short(v)
+        local t = typeof(v)
+        if t == 'string' then return '"' .. (#v > 12 and (v:sub(1, 12) .. '..') or v) .. '"'
+        elseif t == 'Instance' then return v.Name
+        elseif t == 'table' then return '{..}' end
+        return tostring(v)
+    end
+    local function Preview(args)
+        local p = {}
+        for i = 1, math.min(args.n, 3) do p[i] = Short(args[i]) end
+        return table.concat(p, ', ') .. (args.n > 3 and ', ..' or '')
+    end
+
     local function AddLog(remote, method, args, caller, func)
         if Spy.Blacklist[remote] or Spy.Blacklist[remote.Name] then return end
         if Spy.AutoBlock then
@@ -6687,9 +6950,35 @@ local function BuildSpyTab(Tab)
             caller = caller, func = func,
             blocked = Spy.Blocklist[remote] or Spy.Blocklist[remote.Name] or false,
         }
-        L.row = Panel:AddLog(remote.Name, method == 'FireServer' and 'event' or 'function', function()
-            Select(L)
-        end)
+        Spy.Groups = Spy.Groups or {}
+        local G = Spy.Groups[remote]
+        if G and not G.row.Alive then Spy.Groups[remote] = nil; G = nil end
+        if not G then
+            G = { count = 0, vmap = {}, nv = 0 }
+            G.row = Panel:AddGroup(remote.Name, method == 'FireServer' and 'event' or 'function', function()
+                if G.last then Select(G.last) end
+            end)
+            Spy.Groups[remote] = G
+        end
+        G.count = G.count + 1
+        G.last = L
+        G.row:SetCount(G.count)
+
+        local ok, fp = pcall(FP, args)
+        if not ok then fp = tostring(Spy.Count) end
+        fp = method .. '|' .. fp
+        local V = G.vmap[fp]
+        if not V and G.nv < 30 then
+            G.nv = G.nv + 1
+            V = { count = 0 }
+            V.row = G.row:AddVariant(remote.Name .. '(' .. Preview(args) .. ')', function() Select(V.L) end)
+            G.vmap[fp] = V
+        end
+        if V then
+            V.count = V.count + 1
+            V.L = L
+            V.row:SetCount(V.count)
+        end
         table.insert(Spy.Logs, L)
         if #Spy.Logs > Spy.Max then table.remove(Spy.Logs, 1) end
     end
@@ -6769,7 +7058,7 @@ local function BuildSpyTab(Tab)
 
     Library:SetConfigScope(false)
     local DGroup = Tab:CreateGroup('Dev Tool', 'Full', false, nil, nil, nil, 630)
-    local DSec = DGroup:CreateSection('Dev Tool')
+    local DSec = DGroup:CreateSection('Dev Tool', true)
     DSec:CreateToggle('Dev Tool (Explorer + Properties)', false, BLUE, 0.25, DevTool,
         { Tooltip = 'open explorer ', '"The first run will take a few seconds."' })
     Library:SetConfigScope(true)
@@ -6904,12 +7193,12 @@ local function BuildLocalTab(Tab)
     end, { Tooltip = 'W/A/S/D bay theo camera, Space bay lên', Keybind = 'F' })
 
 
-    MoveSec:CreateSlider('Fly speed', 1, 25, FlySpeed, BLUE, function(v) FlySpeed = v end)
+    MoveSec:CreateSlider('Fly speed', 1, 25, FlySpeed, BLUE, function(v) FlySpeed = v end, { Link = 'Fly' })
 
     MoveSec:CreateSlider('Fly sound volume', 0, 10, FlyVol, BLUE, function(v)
         FlyVol = v
         if FlySound then FlySound.Volume = v end
-    end, { Tooltip = '0 = tắt tiếng bay, 10 = to nhất' })
+    end, { Tooltip = '0 = tắt tiếng bay, 10 = to nhất', Link = 'Fly' })
 
     MoveSec:CreateToggle('Infinite Jump', false, BLUE, 0.25, function(v)
         InfJumpOn = v
@@ -6979,7 +7268,7 @@ local function BuildLocalTab(Tab)
     CharSec:CreateSlider('Invisible height (50 = 0)', 0, 100, 40, BLUE, function(v)
         INVIS_OFFSET = v - 50          -- 0 -> -50 (xuống), 100 -> +50 (lên)
         if InvisOn then KickInvis() end    -- kéo slider là thân chính đổi chỗ ngay
-    end, { Tooltip = 'Dưới 50: chui xuống đất | Trên 50: bay lên trên | 50: đứng đúng chỗ' })
+    end, { Tooltip = 'Dưới 50: chui xuống đất | Trên 50: bay lên trên | 50: đứng đúng chỗ', Link = 'Invisible' })
 
 
 
@@ -7169,11 +7458,10 @@ local function BuildVisualTab(Tab)
         Aim.Color = c                 -- đổi màu vòng + màu viền mục tiêu
     end)
 
-    AimRadSec:CreateSlider('Aim radius', 20, 500, 120, BLUE, function(v) Aim.Radius = v end)
-
-    AimRadSec:CreateSlider('Aim radius transparency', 0, 95, 0, BLUE, function(v)
+    AimSec:CreateSlider('Aim radius', 20, 500, 120, BLUE, function(v) Aim.Radius = v end, { Link = 'Aim' })
+    AimSec:CreateSlider('Aim radius transparency', 0, 95, 0, BLUE, function(v)
         Aim.Alpha = v / 100
-    end, { Tooltip = '0 = rõ nhất, 95 = gần như trong suốt' })
+    end, { Tooltip = '0 = rõ nhất, 95 = gần như trong suốt', Link = 'Aim' })
 
 
 
@@ -9156,7 +9444,7 @@ do
 
     local SC2 = G6:CreateSection('Config Manager')
     local NameStr, Selected = '', ''
-    SC2:CreateTextbox('Shader config name', 'Input', function(V) NameStr = Clean(V) end)
+    SC2:CreateTextbox('Shader config name', 'Input', function(V) NameStr = Clean(V) end, { Save = false, ClearOnFocus = false })
     local Drop = SC2:CreateDropdown('Shader configs', ListCfg(), nil, 0.25, function(V) Selected = V end)
     local function RefreshList()
         task.spawn(function()
@@ -9199,7 +9487,7 @@ do
         Library:CreatePrompt('TwoButton', 'Delete Config', 'Delete "' .. Target .. '"?', {
             'No', function() end,
             'Yes', function()
-                pcall(delfile, PathOf(Target))
+                pcall(Library.MoveToTrash, Library, PathOf(Target), 'config')
                 if GetAuto() == Target then pcall(delfile, AutoFile) ShowAuto() end
                 RefreshList()
             end
@@ -9514,7 +9802,7 @@ local ConfigSection = ConfigGroup:CreateSection('Config Manager')
 local ConfigNameString = ''
 local ConfigName = ConfigSection:CreateTextbox('Config Name', 'Input', function(Value)
     ConfigNameString = Value
-end)
+end, { Save = false, ClearOnFocus = false })
 
 local SaveConfigButton = ConfigSection:CreateButton('Save Config', function()
     Library:SaveConfig(ConfigNameString)
@@ -9663,6 +9951,10 @@ end
 
 local function ApplyLocalBg(Kind, Name)
     task.spawn(function()
+        if Kind == 'anivid' and tostring(Name):sub(-1) ~= '/' then
+            Library:CreateBadNotification('Background', 'File này chưa cắt thành frame nên không làm nền được. Hãy bấm "Cắt GIF đã chọn" trước.', 6)
+            return
+        end
         local Ok, Res = Library:SetFileBackground(Kind, Name)
         if Ok then
             Library:CreateNotification('Background', 'Đã đặt nền ' .. Res .. ': ' .. Name, 3)
@@ -9730,28 +10022,88 @@ BgSection:CreateTextbox('Background URL', 'Link trực tiếp (png jpg mp4 webm)
 end, { Save = true, Default = PendingBgUrl, ClearOnFocus = false, MaxWidth = 270,
     Tooltip = 'Dán link ảnh hoặc video. Chỉ tải khi bấm nút Download' })
 
-BgSection:CreateButton('Xem thử URL (không lưu vào list)', function()
+
+
+
+
+local GifName = ''
+
+
+local GifNameBox = BgSection:CreateTextbox('Tên bộ frame', 'Tên thư mục frame', function(V) GifName = tostring(V or '') end, { Save = false })
+
+local function StemOf(S)
+    local P = (tostring(S):gsub('[?#].*$', ''))
+    local Stem = P:match('([^/\\]+)$') or 'gif'
+    return (Stem:gsub('%.%w+$', ''))
+end
+
+-- chưa nhập tên thì hỏi có muốn lấy tên file GIF không
+local function AskName(Source, Fn)
+    if GifName:gsub('%s', '') ~= '' then Fn(GifName) return end
+    local Def = StemOf(Source)
+    Library:CreatePrompt('TwoButton', 'Tên bộ frame',
+        'Bạn chưa đặt tên cho tên bộ frame, bạn có muốn tên bộ frame thành tên của file GIF ("' .. Def .. '") không?', {
+        'No', function()
+            Library:CreateNotification('Background', 'Hãy nhập "Tên bộ frame" rồi bấm lại.', 4)
+        end,
+        'Yes', function() Fn(Def) end
+    })
+end
+
+
+BgSection:CreateButton('Download URL (GIF → frame, ảnh → img)', function()
     if PendingBgUrl:gsub('%s', '') == '' then
         Library:CreateBadNotification('Background', 'Dán link vào ô Background URL trước.', 4)
         return
     end
-    task.spawn(function()
-        Library:CreateNotification('Background', 'Đang tải file tạm để xem thử...', 3)
-        local Ok, Res = Library:PreviewUrlBackground(PendingBgUrl)
-        if Ok then
-            Library:CreateNotification('Background', 'Đang xem thử (' .. tostring(Res) .. '). Ưng thì bấm Download để lưu.', 5)
-        else
-            Library:CreateBadNotification('Background', tostring(Res), 10)
-        end
-    end)
+    local Path = (PendingBgUrl:lower():gsub('[?#].*$', ''))
+    local IsImg = Path:match('%.png$') or Path:match('%.jpe?g$') or Path:match('%.bmp$')
+    local function Run(UseName)
+        task.spawn(function()
+            Library:CreateNotification('Background', 'Đang tải...', 3)
+            local Ok, Kind, A, B = Library:DownloadMedia(PendingBgUrl, UseName)
+            if Ok then
+                RefreshBgLists()
+                if Kind == 'gif' then
+                    GifName = ''
+                    pcall(function() GifNameBox:Set('') end)
+                    Library:CreateNotification('Background', 'Đã cắt ' .. A .. ' frame vào anivid/' .. B .. '. GIF gốc nằm ở BB/trash/gif. Chọn "' .. B .. '/" trong dropdown anivid để đặt nền.', 8)
+                else
+                    Library:CreateNotification('Background', 'Đã lưu ảnh ' .. A .. ' vào list img.', 5)
+                end
+            else
+                Library:CreateBadNotification('Background', tostring(Kind), 10)
+            end
+        end)
+    end
+    if IsImg then Run('') else AskName(PendingBgUrl, Run) end
 end)
 
-BgSection:CreateButton('Download URL (chỉ tải về list)', function()
-    if PendingBgUrl:gsub('%s', '') == '' then
-        Library:CreateBadNotification('Background', 'Dán link vào ô Background URL trước.', 4)
+local function RunGif(Source)
+    AskName(Source, function(UseName)
+        task.spawn(function()
+            Library:CreateNotification('Background', 'Đang cắt GIF thành frame...', 4)
+            local Ok, N, Name = Library:GifToFrames(Source, UseName)
+            if Ok then
+                SelVid = nil
+                GifName = ''
+                pcall(function() GifNameBox:Set('') end)          -- xoá ô tên sau khi cắt xong
+                RefreshBgLists()
+                Library:CreateNotification('Background', 'Đã cắt ' .. N .. ' frame vào anivid/' .. Name .. '. GIF gốc nằm ở BB/trash/gif. Chọn "' .. Name .. '/" trong dropdown anivid để đặt nền.', 8)
+            else
+                Library:CreateBadNotification('Background', tostring(N), 10)
+            end
+        end)
+    end)
+end
+
+
+BgSection:CreateButton('Cắt GIF đã chọn (anivid) thành frame', function()
+    if not SelVid or not tostring(SelVid):lower():match('%.gif$') then
+        Library:CreateBadNotification('Background', 'Chọn một file .gif trong dropdown anivid trước (bỏ file GIF vào BB/background/anivid).', 5)
         return
     end
-    DownloadUrlBg(PendingBgUrl)
+    RunGif(SelVid)
 end)
 
 BgSection:CreateButton('Remove Background', function()
@@ -9793,7 +10145,7 @@ end)
 local TransparencySection = ThemesGroup:CreateSection('Transparency')
 
 local TransparencySlider = TransparencySection:CreateSlider('Transparency', 0, 100, 35, Color3.fromRGB(0, 125, 255), function(Value)
-    Library:SetTransparency(Value / 100, true)
+    Library:SetTransparency(Value / 100)
 end)
 
 local SearchTSlider = TransparencySection:CreateSlider('Search bar transparency', 0, 95, 35, Color3.fromRGB(0, 125, 255), function(Value)
@@ -9803,6 +10155,13 @@ end)
 local KbTSlider = TransparencySection:CreateSlider('Keybind panel transparency', 0, 95, 35, Color3.fromRGB(0, 125, 255), function(Value)
     Library:SetPanelTransparency('KeybindPanel', Value / 100)
 end)
+
+
+local NotifTSlider = TransparencySection:CreateSlider('Notification transparency', 0, 95, 35, Color3.fromRGB(0, 125, 255), function(Value)
+    Library:SetNotificationTransparency(Value / 100)
+end)
+Library:SetNotificationTransparency(0.35)
+
 
 -- Nền của group
 local GroupBgSection = ThemesGroup:CreateSection('Group Background')
@@ -9858,7 +10217,7 @@ local MyThemesSection = ThemesGroup:CreateSection('My Themes')
 local ThemeNameString = ''
 MyThemesSection:CreateTextbox('Theme Name', 'Input', function(Value)
     ThemeNameString = Value
-end)
+end, { Save = false, ClearOnFocus = false })
 
 MyThemesSection:CreateButton('Save Theme', function()
     Library:SaveTheme(ThemeNameString)
@@ -10007,6 +10366,22 @@ end
 local ThemeExtras = {
     ['Light']  = { T = 0.15, GroupT = 0.15 },
     ['Light+'] = { T = 0.15, GroupT = 0.15 },
+    ['Noel'] = {
+        Css = 'Noel (tuyết nhẹ)',
+        Data = {
+            GroupT = 0.3, Transparency = 0.3,
+            Colors = {
+                SidebarColor = {11,126,12}, NotificationColor = {255,0,0}, PrimaryElementColor = {41,144,61},
+                PrimaryTextColor = {87,255,69}, PromptColor = {106,69,70}, OtherElementColor = {0,170,1},
+                ScrollBarColor = {0,255,29}, NotificationUIStrokeColor = {244,244,244}, SecondaryTextColor = {255,255,255},
+                SecondaryElementColor = {135,135,135}, BackgroundColor = {145,0,0}, UIStrokeColor = {81,216,100}
+            },
+            Notify = { Volume = 1, Sound = 'Default', Position = 'Bottom' },
+            Sfx = { Volume = 1, Click = 'None', Slider = 'None' },
+            Bg = { Id = '72272986499594', Mode = 'Stretch', Scale = 100 },
+            Panels = { SearchBar = 0.35, KeybindPanel = 0.35 }
+        }
+    },
 }
 
 local ThemesDropdown = ColorSection:CreateDropdown('Themes', Library:GetThemes(), nil, 0.25, function(Value)
@@ -10027,9 +10402,143 @@ local ThemesDropdown = ColorSection:CreateDropdown('Themes', Library:GetThemes()
             pcall(function() GroupTSlider:Set(math.floor(E.GroupT * 100 + 0.5)) end)
         end
     end
+    if E and E.Data and Library.ApplyThemeData then Library:ApplyThemeData(E.Data) end
+    if E and E.Css then Library:ApplyCSS(Library.CSSPresets[E.Css], E.Css) end
     if SyncColorPickers then SyncColorPickers() end
 end)
 
+
+---------------------------
+
+
+
+-- ===== GROUP: CSS (hiệu ứng giao diện) =====
+local CssGroup = LibraryFunctions:CreateGroup('CSS', 'Right', false)
+local CssSaved = CssGroup:CreateSection('CSS đã lưu')
+local CssSel, CssNewName = '', ''
+
+local CssDD = CssSaved:CreateDropdown('CSS config', Library:ListCSS(), nil, 0.25, function(V) CssSel = V end)
+Library:IgnoreConfig('CSS config')
+local function CssRefresh() pcall(function() CssDD:UpdateDropdown(Library:ListCSS()) end) end
+local function CssNeed()
+    if CssSel == '' then
+        Library:CreateBadNotification('CSS', 'Chọn một CSS trong danh sách trước.', 4)
+        return false
+    end
+    return true
+end
+
+CssSaved:CreateButton('Load CSS', function()
+    if not CssNeed() then return end
+    local Ok, R = Library:LoadCSS(CssSel)
+    if Ok then Library:CreateNotification('CSS', 'Đã nạp: ' .. R, 3)
+    else Library:CreateBadNotification('CSS', tostring(R), 5) end
+end)
+
+CssSaved:CreateButton('Remove CSS', function()
+    if not CssNeed() then return end
+    local T = CssSel
+    Library:CreatePrompt('TwoButton', 'Remove CSS', 'Xóa "' .. T .. '"? (file được cất vào BB/trash/css)', {
+        'No', function() end,
+        'Yes', function()
+            local Ok, E = Library:DeleteCSS(T)
+            if Ok then
+              --  if Library:GetCSSAutoLoad() == nil then end
+                CssSel = ''
+                CssRefresh()
+                Library:CreateNotification('CSS', 'Đã xóa: ' .. T, 3)
+            else
+                Library:CreateBadNotification('CSS', tostring(E), 5)
+            end
+        end
+    })
+end)
+
+CssSaved:CreateButton('Overwrite CSS (ghi đè bằng CSS đang dùng)', function()
+    if not CssNeed() then return end
+    local T = CssSel
+    Library:CreatePrompt('TwoButton', 'Overwrite CSS', 'Ghi đè "' .. T .. '" bằng CSS đang dùng?', {
+        'No', function() end,
+        'Yes', function()
+            local Ok, E = Library:SaveCSS(T)
+            if Ok then Library:CreateNotification('CSS', 'Đã ghi đè: ' .. T, 3)
+            else Library:CreateBadNotification('CSS', tostring(E), 5) end
+        end
+    })
+end)
+
+local CssAutoLbl = CssSaved:CreateLabel('Auto load CSS: ' .. (Library:GetCSSAutoLoad() or 'none'))
+local function CssShowAuto() pcall(function() CssAutoLbl:UpdateLabel('Auto load CSS: ' .. (Library:GetCSSAutoLoad() or 'none')) end) end
+
+CssSaved:CreateButton('Auto Load CSS (đã chọn)', function()
+    if not CssNeed() then return end
+    Library:SetCSSAutoLoad(CssSel)
+    CssShowAuto()
+    Library:CreateNotification('CSS', 'Tự nạp khi chạy script: ' .. CssSel, 4)
+end)
+CssSaved:CreateButton('Un Auto Load CSS', function()
+    Library:SetCSSAutoLoad(nil)
+    CssShowAuto()
+end)
+
+CssSaved:CreateButton('Tắt CSS (tắt mọi hiệu ứng)', function()
+    Library:ApplyCSS({}, nil)
+    Library:CreateNotification('CSS', 'Đã tắt toàn bộ hiệu ứng CSS.', 3)
+end)
+
+local CssTools = CssGroup:CreateSection('Có sẵn / Import / Export')
+local PresetNames = {}
+for N in pairs(Library.CSSPresets) do PresetNames[#PresetNames + 1] = N end
+table.sort(PresetNames)
+CssTools:CreateDropdown('CSS có sẵn', PresetNames, nil, 0.25, function(V)
+    local P = Library.CSSPresets[V]
+    if P then
+        Library:ApplyCSS(P, V)
+        Library:CreateNotification('CSS', 'Đang dùng: ' .. V, 3)
+    end
+end)
+Library:IgnoreConfig('CSS có sẵn')
+
+CssTools:CreateButton('Export CSS (copy)', function()
+    local J = Library:ExportCSS()
+    local Set = setclipboard or toclipboard
+    if Set then
+        pcall(Set, J)
+        Library:CreateNotification('CSS', 'Đã copy CSS đang dùng vào clipboard.', 3)
+    else
+        Library:CreateBadNotification('CSS', 'Executor không có setclipboard.', 4)
+    end
+end)
+
+CssTools:CreateTextbox('Tên CSS mới', 'Tên khi import / lưu', function(V) CssNewName = tostring(V or '') end, { Save = false })
+local CssArea = CssTools:CreateTextArea('CSS: paste JSON', 'Paste JSON (bỏ trống = lưu CSS đang dùng)', function() end, 90)
+
+CssTools:CreateButton('Import CSS', function()
+    local N = Library:CleanCSSName(CssNewName)
+    if N == '' then
+        Library:CreateBadNotification('CSS', 'Nhập tên CSS mới trước.', 4)
+        return
+    end
+    local Text = tostring(CssArea:Get() or '')
+    local Tbl
+    if Text:gsub('%s', '') == '' then
+        Tbl = Library:GetCSS()
+    else
+        local Ok, R = Library:ImportCSS(Text)
+        if not Ok then Library:CreateBadNotification('CSS', tostring(R), 5) return end
+        Tbl = R
+    end
+    local OkS, E = Library:SaveCSS(N, Tbl)
+    if not OkS then Library:CreateBadNotification('CSS', tostring(E), 5) return end
+    Library:ApplyCSS(Tbl, N)
+    CssRefresh()
+    CssNewName = ''
+    pcall(function() CssArea:Set('') end)
+    Library:CreateNotification('CSS', 'Đã lưu và dùng: ' .. N, 4)
+end)
+
+pcall(function() Library:AutoLoadCSS() end)
+---------------
 local function ResetThemeAll()
     Library:ResetGroupColor()
     Library:ResetInputColor()
@@ -10042,6 +10551,9 @@ local function ResetThemeAll()
     Library:SetPanelTransparency('SearchBar', 0.35)
     Library:SetPanelTransparency('KeybindPanel', 0.35)
     Library:SetTransparency(0.35, true)
+    Library:SetNotificationTransparency(0.35)
+    pcall(function() NotifTSlider:Set(35) end)
+
     PendingBgId = ''
     pcall(function() BgIdBox:Set(DEFAULT_BG_ID) end)
     pcall(function() BgModeDrop:Set('Stretch to window') end)
@@ -10372,7 +10884,7 @@ task.spawn(function()
     while LoaderAlive() and os.clock() - t0 < 70 do task.wait(0.1) end   -- chờ ani đóng (tối đa 70s)
 
     if env.MyHubRunId ~= RunId then return end
-    local g = CoreGui:FindFirstChild(UIName)
+    local g = FindUI(0)
     if g then
         local ok = pcall(function() Library:PlayOpenAnim() end)
         if not ok then g.Enabled = true end     -- lib cũ chưa có hàm thì bật thẳng như trước
