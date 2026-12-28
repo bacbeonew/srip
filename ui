@@ -1222,6 +1222,7 @@ local ProtectedSuffix = {
 local function IsProtected(Item)
     local N = Item.Name
     if N:sub(1, 7) == 'BBHLink' then return true end
+    if N:sub(1, 6) == 'BBHCss' or N:sub(1, 7) == 'BBHSnow' then return true end
     -- 2 thanh chỉnh size, tay kéo //, nút reset và "tai" chứa chúng
     if N:sub(1, 8) == 'UIResize' or N == 'UIHeightBar' or N == 'UIWidthBar' or N == 'UIResetSize' then
 
@@ -3504,6 +3505,8 @@ local CSS_DEFAULT = {
     Cap    = { On = false },
     Neon   = { On = false, Colors = { { 255, 70, 70 }, { 70, 255, 140 } }, Speed = 0.6 },
     Border = { On = false, Color = { 255, 255, 255 }, Width = 2, Speed = 0.5, Groups = true },
+    Lights = { On = false, Colors = { { 255, 50, 50 }, { 50, 255, 110 }, { 255, 220, 70 }, { 90, 170, 255 }, { 255, 255, 255 } }, Speed = 1.3 },
+    KbNeon = { On = false, Colors = { { 255, 40, 40 }, { 40, 255, 100 } }, Speed = 0.6, Width = 1.5 },
 }
 
 Library.CSSPresets = {
@@ -3514,6 +3517,12 @@ Library.CSSPresets = {
         Cap    = { On = true },
         Neon   = { On = true, Colors = { { 255, 70, 70 }, { 70, 255, 140 }, { 255, 255, 255 } }, Speed = 0.5 },
         Border = { On = true, Color = { 255, 255, 255 }, Width = 2, Speed = 0.4, Groups = true },
+        Lights = { On = true, Colors = { { 255, 50, 50 }, { 50, 255, 110 }, { 255, 220, 70 }, { 90, 170, 255 }, { 255, 255, 255 } }, Speed = 1.3 },
+        KbNeon = { On = true, Colors = { { 255, 40, 40 }, { 40, 255, 100 } }, Speed = 0.6, Width = 1.5 },
+    },
+    ['Dây đèn + viền Noel'] = {
+        Lights = { On = true, Colors = { { 255, 50, 50 }, { 50, 255, 110 }, { 255, 220, 70 }, { 90, 170, 255 } }, Speed = 1.3 },
+        KbNeon = { On = true, Colors = { { 255, 40, 40 }, { 40, 255, 100 } }, Speed = 0.6, Width = 1.5 },
     },
     ['Neon (hover sáng + vệt quét)'] = {
         Hover  = { On = true, Color = { 0, 255, 255 }, Add = 1, Glow = 0.75, Shine = true },
@@ -3547,10 +3556,22 @@ local function CssNum(V, Def, Lo, Hi)
     if not V then return Def end
     return math.clamp(V, Lo, Hi)
 end
+
+local function ColList(L, Def, Max)
+    local Out = {}
+    if type(L) == 'table' then
+        for I = 1, math.min(#L, Max) do Out[#Out + 1] = CssColor(L[I], { 255, 255, 255 }) end
+    end
+    if #Out == 0 then
+        for _, c in ipairs(Def) do Out[#Out + 1] = { c[1], c[2], c[3] } end
+    end
+    return Out
+end
 local function MergeCSS(T)
     T = type(T) == 'table' and T or {}
     local function Sec(K) return type(T[K]) == 'table' and T[K] or {} end
     local S, H, C, Cp, N, B = Sec('Snow'), Sec('Hover'), Sec('Click'), Sec('Cap'), Sec('Neon'), Sec('Border')
+    local Li, Kn = Sec('Lights'), Sec('KbNeon')
     local D = CSS_DEFAULT
     local Cols = {}
     if type(N.Colors) == 'table' then
@@ -3579,6 +3600,11 @@ local function MergeCSS(T)
         Border = {
             On = B.On == true, Color = CssColor(B.Color, D.Border.Color), Width = CssNum(B.Width, D.Border.Width, 1, 5),
             Speed = CssNum(B.Speed, D.Border.Speed, 0.1, 3), Groups = B.Groups ~= false
+        },
+        Lights = { On = Li.On == true, Colors = ColList(Li.Colors, D.Lights.Colors, 6), Speed = CssNum(Li.Speed, D.Lights.Speed, 0.2, 4) },
+        KbNeon = {
+            On = Kn.On == true, Colors = ColList(Kn.Colors, D.KbNeon.Colors, 2),
+            Speed = CssNum(Kn.Speed, D.KbNeon.Speed, 0.1, 3), Width = CssNum(Kn.Width, D.KbNeon.Width, 1, 4)
         },
     }
 end
@@ -3781,6 +3807,196 @@ local function BorderStart(C)
     end)
 end
 
+
+-- ---- dây đèn Noel (bảng Keybind + thông báo) ----
+local LightsConn, NotifGuiConn, NotifDescConn
+local LightsList = {}
+local LightsHooked = setmetatable({}, { __mode = 'k' })
+
+local function TargetW(T)
+    local Sc = T:FindFirstChildOfClass('UIScale')
+    local S = (Sc and Sc.Scale > 0.1) and Sc.Scale or 1
+    return math.floor(T.AbsoluteSize.X / S + 0.5)
+end
+
+local function LightsBuild(L)
+    local T = L.Target
+    if L.Root then L.Root:Destroy() L.Root = nil end
+    L.Bulbs = {}
+    local W = TargetW(T)
+    L.W = W
+    if W < 60 then return end
+    local C = CSSCur.Lights
+    local Z = T.ZIndex + 30
+    local Wire = Color3.fromRGB(25, 70, 35)
+    local Root = Utility:Create('Frame', {
+        Name = 'BBHCssLights', Parent = T, BackgroundTransparency = 1, BorderSizePixel = 0, Active = false,
+        Size = UDim2.new(1, 0, 0, 26), ZIndex = Z
+    })
+    L.Root = Root
+    local function Seg(x1, y1, x2, y2)
+        local dx, dy = x2 - x1, y2 - y1
+        Utility:Create('Frame', {
+            Name = 'BBHCssWire', Parent = Root, AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, Active = false,
+            BackgroundColor3 = Wire, Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + 1.5, 2),
+            Position = UDim2.fromOffset((x1 + x2) / 2, (y1 + y2) / 2), Rotation = math.deg(math.atan2(dy, dx)), ZIndex = Z
+        })
+    end
+    local Spans = math.max(2, math.floor(W / 56 + 0.5))
+    local Step, Sag, N = W / Spans, 7, 0
+    for S = 0, Spans - 1 do
+        local X0, px, py = S * Step, nil, nil
+        for J = 0, 6 do
+            local t = J / 6
+            local x, y = X0 + t * Step, 3 + Sag * 4 * t * (1 - t)
+            if px then Seg(px, py, x, y) end
+            px, py = x, y
+        end
+        for _, t in ipairs({ 0.3, 0.7 }) do
+            local x, y = X0 + t * Step, 3 + Sag * 4 * t * (1 - t)
+            N = N + 1
+            local Cl = C.Colors[(N - 1) % #C.Colors + 1]
+            local Col = Color3.fromRGB(Cl[1], Cl[2], Cl[3])
+            Utility:Create('Frame', {
+                Name = 'BBHCssLightCap', Parent = Root, AnchorPoint = Vector2.new(0.5, 0), BorderSizePixel = 0, Active = false,
+                BackgroundColor3 = Wire, Size = UDim2.fromOffset(4, 4), Position = UDim2.fromOffset(x, y), ZIndex = Z
+            })
+            local Glow = Utility:Create('Frame', {
+                Name = 'BBHCssLightGlow', Parent = Root, AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, Active = false,
+                BackgroundColor3 = Col, BackgroundTransparency = 0.75, Size = UDim2.fromOffset(16, 16),
+                Position = UDim2.fromOffset(x, y + 9), ZIndex = Z
+            }, { Utility:Create('UICorner', { CornerRadius = UDim.new(1, 0) }) })
+            local Bulb = Utility:Create('Frame', {
+                Name = 'BBHCssLightBulb', Parent = Root, AnchorPoint = Vector2.new(0.5, 0), BorderSizePixel = 0, Active = false,
+                BackgroundColor3 = Col, Size = UDim2.fromOffset(7, 10), Position = UDim2.fromOffset(x, y + 3), ZIndex = Z + 1
+            }, { Utility:Create('UICorner', { CornerRadius = UDim.new(1, 0) }) })
+            L.Bulbs[#L.Bulbs + 1] = { Bulb = Bulb, Glow = Glow, P = N * 0.9 }
+        end
+    end
+end
+
+local function LightsAdd(T)
+    if LightsHooked[T] then return end
+    LightsHooked[T] = true
+    local L = { Target = T }
+    LightsList[#LightsList + 1] = L
+    LightsBuild(L)
+end
+
+local function NotifyCardHook(I)
+    if I.Name == 'Card' and I:IsA('Frame') then
+        task.defer(function() if CSSCur.Lights.On and I.Parent then LightsAdd(I) end end)
+    end
+end
+
+local function LightsStop()
+    if LightsConn then LightsConn:Disconnect() LightsConn = nil end
+    if NotifGuiConn then NotifGuiConn:Disconnect() NotifGuiConn = nil end
+    if NotifDescConn then NotifDescConn:Disconnect() NotifDescConn = nil end
+    for _, L in ipairs(LightsList) do if L.Root then L.Root:Destroy() end end
+    LightsList = {}
+    table.clear(LightsHooked)
+end
+
+local function LightsStart(C)
+    LightsStop()
+    local UI = CssRoot()
+    if UI then
+        local K = UI:FindFirstChild('KeybindPanel', true)
+        if K and K:IsA('Frame') then LightsAdd(K) end
+    end
+    local function HookGui(NG)
+        if NotifDescConn then NotifDescConn:Disconnect() end
+        NotifDescConn = NG.DescendantAdded:Connect(NotifyCardHook)
+        for _, I in ipairs(NG:GetDescendants()) do NotifyCardHook(I) end
+    end
+    local NG = CoreGui:FindFirstChild(NOTIFY_GUI)
+    if NG then HookGui(NG) end
+    NotifGuiConn = CoreGui.ChildAdded:Connect(function(Ch) if Ch.Name == NOTIFY_GUI then HookGui(Ch) end end)
+    local Acc = 0
+    LightsConn = RunSvc.Heartbeat:Connect(function(Dt)
+        Acc = Acc + Dt
+        if Acc < 0.05 then return end
+        Acc = 0
+        local T = os.clock() * C.Speed * 3
+        for I = #LightsList, 1, -1 do
+            local L = LightsList[I]
+            if not L.Target.Parent then
+                table.remove(LightsList, I)
+            else
+                local W = TargetW(L.Target)
+                if W >= 60 and (not L.Root or not L.Root.Parent or W ~= L.W) then LightsBuild(L) end
+                for _, B in ipairs(L.Bulbs or {}) do
+                    local v = (math.sin(T + B.P) + 1) / 2
+                    B.Bulb.BackgroundTransparency = 0.05 + 0.45 * (1 - v)
+                    B.Glow.BackgroundTransparency = 0.65 + 0.3 * (1 - v)
+                end
+            end
+        end
+    end)
+end
+
+-- ---- viền neon đỏ nối xanh quanh mỗi nút trong bảng Keybind ----
+local KbNeonConn
+local KbNeonList = {}
+local KbNeonHooked = setmetatable({}, { __mode = 'k' })
+
+local function KbNeonAdd(Row)
+    if KbNeonHooked[Row] or Row.Name ~= 'KbRow' or not Row:IsA('GuiObject') then return end
+    KbNeonHooked[Row] = true
+    local C = CSSCur.KbNeon
+    local A, B = C.Colors[1], C.Colors[2] or C.Colors[1]
+    local Ca, Cb = Color3.fromRGB(A[1], A[2], A[3]), Color3.fromRGB(B[1], B[2], B[3])
+    local Seq = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Ca), ColorSequenceKeypoint.new(0.5, Cb), ColorSequenceKeypoint.new(1, Ca)
+    })
+    local Ov = Utility:Create('Frame', {
+        Name = 'BBHCssKbNeon', Parent = Row, BackgroundTransparency = 1, BorderSizePixel = 0, Active = false,
+        Size = UDim2.new(1, 0, 1, 0), ZIndex = Row.ZIndex + 8
+    }, {
+        Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }),
+        Utility:Create('UIStroke', { Name = 'BBHCssKbS1', ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = C.Width, Color = Color3.new(1, 1, 1) }, {
+            Utility:Create('UIGradient', { Name = 'BBHCssKbG', Color = Seq })
+        }),
+        Utility:Create('UIStroke', { Name = 'BBHCssKbS2', ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Thickness = C.Width + 2.5, Transparency = 0.75, Color = Color3.new(1, 1, 1) }, {
+            Utility:Create('UIGradient', { Name = 'BBHCssKbG', Color = Seq })
+        })
+    })
+    KbNeonList[#KbNeonList + 1] = { Ov = Ov, P = math.random() * 360 }
+end
+
+local function KbNeonStop()
+    if KbNeonConn then KbNeonConn:Disconnect() KbNeonConn = nil end
+    for _, E in ipairs(KbNeonList) do if E.Ov.Parent then E.Ov:Destroy() end end
+    KbNeonList = {}
+    table.clear(KbNeonHooked)
+end
+
+local function KbNeonStart(C)
+    KbNeonStop()
+    local UI = CssRoot()
+    if UI then
+        for _, I in ipairs(UI:GetDescendants()) do KbNeonAdd(I) end
+    end
+    local T0 = os.clock()
+    KbNeonConn = RunSvc.Heartbeat:Connect(function()
+        local R = (os.clock() - T0) * C.Speed * 360
+        for I = #KbNeonList, 1, -1 do
+            local E = KbNeonList[I]
+            if E.Ov.Parent then
+                local Rot = (R + E.P) % 360
+                for _, Ch in ipairs(E.Ov:GetChildren()) do
+                    if Ch:IsA('UIStroke') then
+                        local G = Ch:FindFirstChild('BBHCssKbG')
+                        if G then G.Rotation = Rot end
+                    end
+                end
+            else
+                table.remove(KbNeonList, I)
+            end
+        end
+    end)
+end
 -- ---- hover / click trên nút ----
 local FxHooked = setmetatable({}, { __mode = 'k' })
 local FxConn
@@ -3898,6 +4114,8 @@ local function EnsureFx()
                 if not I.Parent then return end
                 FxHook(I)
                 NeonAdd(I)
+                if CSSCur.KbNeon.On then KbNeonAdd(I) end
+                if CSSCur.Lights.On and I.Name == 'KeybindPanel' and I:IsA('Frame') then LightsAdd(I) end
                 if CSSCur.Border.On and CSSCur.Border.Groups and I:IsA('Frame') and I:GetAttribute('IsGroup') then
                     BorderAddGroup(I, CSSCur.Border)
                 end
@@ -3910,9 +4128,9 @@ end
 function Library:ApplyCSS(T, Name)
     CSSCur = MergeCSS(T)
     CSSName = Name
-    SnowStop() CapClear() NeonStop() BorderStop()
+    SnowStop() CapClear() NeonStop() BorderStop() LightsStop() KbNeonStop()
     local C = CSSCur
-    if C.Hover.On or C.Click.On or C.Cap.On or C.Neon.On or C.Border.On then EnsureFx() end
+    if C.Hover.On or C.Click.On or C.Cap.On or C.Neon.On or C.Border.On or C.Lights.On or C.KbNeon.On then EnsureFx() end
     if C.Snow.On then
         SnowStart(C.Snow)
         if not SnowGui then Library:CreateBadNotification('CSS', 'Không tìm thấy cửa sổ UI để rơi tuyết.', 5) end
@@ -3922,6 +4140,8 @@ function Library:ApplyCSS(T, Name)
     end
     if C.Neon.On then NeonStart(C.Neon) end
     if C.Border.On then BorderStart(C.Border) end
+    if C.Lights.On then LightsStart(C.Lights) end
+    if C.KbNeon.On then KbNeonStart(C.KbNeon) end
     return true
 end
 function Library:GetCSS() return MergeCSS(CSSCur) end
@@ -4002,7 +4222,7 @@ end
 
 local PrevDestroyCSS = Library.DestroyUI
 function Library:DestroyUI()
-    SnowStop() CapClear() NeonStop() BorderStop()
+    SnowStop() CapClear() NeonStop() BorderStop() LightsStop() KbNeonStop()
     if FxConn then FxConn:Disconnect() FxConn = nil end
     PrevDestroyCSS(self)
 end
