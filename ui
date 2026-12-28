@@ -9441,7 +9441,8 @@ SliderNumber.Text = FmtVal(CurrentValue)
                 local Hovering = false
                 local Options = type(Options) == 'table' and Options or {}
                 local Persist = Options.Save == true                 -- ô này có lưu theo config
-                local StartText = Persist and tostring(Options.Default or '') or Placeholder
+              --  local StartText = Persist and tostring(Options.Default or '') or Placeholder
+                local StartText = (Persist or Options.ClearOnFocus == false) and tostring(Options.Default or '') or Placeholder                
                 local ClearOnFocus = true
                 if Options.ClearOnFocus ~= nil then ClearOnFocus = Options.ClearOnFocus
                 elseif Persist then ClearOnFocus = false end         -- ô lưu: bấm vào không xóa chữ
