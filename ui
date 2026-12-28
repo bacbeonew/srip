@@ -5596,8 +5596,9 @@ local function BuildKbRow(Entry)
 
         for I, Spec in ipairs(Links) do
             local Wrap = Utility:Create('Frame', {
-LayoutOrder = Base + I, Size = UDim2.new(1, 0, 0, Entry.LinkOpen and 34 or 0), ClipsDescendants = true,
-Visible = Entry.LinkOpen == true, ZIndex = 502
+                Name = 'KbLinkWrap', Parent = KbBody, BackgroundTransparency = 1, BorderSizePixel = 0,
+                LayoutOrder = Base + I, Size = UDim2.new(1, 0, 0, Entry.LinkOpen and 34 or 0),
+                ClipsDescendants = true, Visible = Entry.LinkOpen == true, ZIndex = 502
             })
             local Inner = Utility:Create('Frame', {
                 Name = 'KbLinkInner', Parent = Wrap, BackgroundColor3 = Theme.PrimaryElementColor, BorderSizePixel = 0,
