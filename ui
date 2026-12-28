@@ -5504,7 +5504,15 @@ local KbPanel, KbBody, KbEmpty, KbHeaderTitle
 local KbVisible = false
 local KbMinimized = false
 local KbAccent = Color3.fromRGB(0, 125, 255)
-
+local KbLinks = {}      -- [tên toggle] = { {Name, Min, Max, Step, Get, Set}, ... }
+local KbSeq = 0
+local function KbLinkColor() return Library.LinkColor or Color3.fromRGB(255, 170, 0) end
+local function DestroyKbRow(E)
+    if E.LinkConns then for _, C in ipairs(E.LinkConns) do C:Disconnect() end end
+    if E.LinkRows then for _, R in ipairs(E.LinkRows) do R:Destroy() end end
+    if E.Row then E.Row:Destroy() end
+    E.Row, E.LinkRows, E.LinkConns = nil, nil, nil
+end
 -- tên dòng cần ghim lên đầu bảng (số nhỏ hơn = nằm trên; dòng thường là 0)
 local KB_PINNED = {
     ['Minimize / Restore UI'] = -1,
@@ -5514,7 +5522,7 @@ local function BuildKbRow(Entry)
     local Row = Utility:Create('TextButton', {
         Name = 'KbRow',
         Parent = KbBody,
-        LayoutOrder = KB_PINNED[Entry.Name] or 0,      -- THÊM
+        LayoutOrder = (KB_PINNED[Entry.Name] or 0) * 100000 + (Entry.Seq or 0) * 100,
         BackgroundColor3 = Theme.PrimaryElementColor,
         AutoButtonColor = false,
         Text = '',
@@ -5570,6 +5578,102 @@ local function BuildKbRow(Entry)
     Entry.Row = Row
     Entry.NameLabel = Row.KbName
     Entry.KeyLabel = Row.KbKey
+
+
+    Entry.LinkRows, Entry.LinkConns = {}, {}
+    local Links = KbLinks[Entry.Name]
+    if Links and #Links > 0 then
+        local Base = Row.LayoutOrder
+        local Wraps = {}
+        Row.KbName.Size = UDim2.new(1, -104, 1, 0)
+        local Icon = Utility:Create('ImageButton', {
+            Name = 'KbLinkBtn', Parent = Row.KbKey, BackgroundColor3 = KbLinkColor(),
+            BackgroundTransparency = Entry.LinkOpen and 0.65 or 1,
+            AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, -30, 0.5, 0),   -- bù UIPadding trái 6 của ô phím
+            Size = UDim2.fromOffset(20, 20), Image = 'rbxassetid://104381845990658',
+            ImageColor3 = KbLinkColor(), AutoButtonColor = false, ZIndex = 504
+        }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
+
+        for I, Spec in ipairs(Links) do
+            local Wrap = Utility:Create('Frame', {
+                Name = 'KbLinkWrap', Parent = KbBody, BackgroundTransparency = 1, BorderSizePixel = 0,
+                LayoutOrder = Base + I, Size = UDim2.new(1, 0, 0, 34), Visible = Entry.LinkOpen == true, ZIndex = 502
+            })
+            local Inner = Utility:Create('Frame', {
+                Name = 'KbLinkInner', Parent = Wrap, BackgroundColor3 = Theme.PrimaryElementColor, BorderSizePixel = 0,
+                Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -12, 1, 0), ZIndex = 502
+            }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
+            Utility:Create('Frame', {
+                Name = 'KbLinkRail', Parent = Inner, BackgroundColor3 = KbLinkColor(), BorderSizePixel = 0,
+                Position = UDim2.new(0, 3, 0, 4), Size = UDim2.new(0, 3, 1, -8), ZIndex = 503
+            }, { Utility:Create('UICorner', { CornerRadius = UDim.new(1, 0) }) })
+            local NameL = Utility:Create('TextLabel', {
+                Name = 'KbLinkName', Parent = Inner, BackgroundTransparency = 1, Position = UDim2.new(0, 12, 0, 1),
+                Size = UDim2.new(1, -62, 0, 16), Font = Enum.Font.Gotham, TextSize = 12, Text = Spec.Name,
+                TextColor3 = Theme.PrimaryTextColor, TextXAlignment = Enum.TextXAlignment.Left,
+                TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 503
+            })
+            local ValL = Utility:Create('TextLabel', {
+                Name = 'KbLinkVal', Parent = Inner, BackgroundTransparency = 1, Position = UDim2.new(1, -50, 0, 1),
+                Size = UDim2.new(0, 44, 0, 16), Font = Enum.Font.Gotham, TextSize = 12, Text = '',
+                TextColor3 = Theme.SecondaryTextColor, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 503
+            })
+            local Track = Utility:Create('TextButton', {
+                Name = 'KbLinkTrack', Parent = Inner, BackgroundColor3 = Theme.SecondaryElementColor, BorderSizePixel = 0,
+                AutoButtonColor = false, Text = '', Position = UDim2.new(0, 12, 0, 21), Size = UDim2.new(1, -20, 0, 8), ZIndex = 503
+            }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
+            local Fill = Utility:Create('Frame', {
+                Name = 'KbLinkFill', Parent = Track, BackgroundColor3 = KbLinkColor(), BorderSizePixel = 0,
+                Size = UDim2.new(0, 0, 1, 0), ZIndex = 504
+            }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
+
+            local Dragging, Acc = false, 0
+            local function FromMouse()
+                local Sz = Track.AbsoluteSize.X
+                if Sz <= 0 then return end
+                local F = math.clamp((UserInputService:GetMouseLocation().X - Track.AbsolutePosition.X) / Sz, 0, 1)
+                local St = Spec.Step > 0 and Spec.Step or 1
+                local V = Spec.Min + math.floor((Spec.Max - Spec.Min) * F / St + 0.5) * St
+                Spec.Set(math.clamp(V, Spec.Min, Spec.Max))
+            end
+            Track.InputBegan:Connect(function(In)
+                if In.UserInputType == Enum.UserInputType.MouseButton1 or In.UserInputType == Enum.UserInputType.Touch then
+                    Dragging = true
+                    FromMouse()
+                end
+            end)
+            table.insert(Entry.LinkConns, UserInputService.InputEnded:Connect(function(In)
+                if In.UserInputType == Enum.UserInputType.MouseButton1 or In.UserInputType == Enum.UserInputType.Touch then
+                    Dragging = false
+                end
+            end))
+            table.insert(Entry.LinkConns, RunService.Heartbeat:Connect(function(Dt)
+                if not Wrap.Visible then return end
+                if Dragging then FromMouse() end
+                Acc = Acc + Dt
+                if Acc < 0.05 then return end
+                Acc = 0
+                local V = Spec.Get and Spec.Get()
+                if V and Spec.Max > Spec.Min then
+                    Fill.Size = UDim2.new(math.clamp((V - Spec.Min) / (Spec.Max - Spec.Min), 0, 1), 0, 1, 0)
+                    ValL.Text = tostring(V)
+                end
+                Inner.BackgroundColor3 = Theme.PrimaryElementColor
+                Track.BackgroundColor3 = Theme.SecondaryElementColor
+                NameL.TextColor3 = Theme.PrimaryTextColor
+                ValL.TextColor3 = Theme.SecondaryTextColor
+            end))
+            Wraps[I] = Wrap
+            table.insert(Entry.LinkRows, Wrap)
+        end
+
+        Icon.MouseButton1Click:Connect(function()
+            Entry.LinkOpen = not Entry.LinkOpen
+            for _, W in ipairs(Wraps) do W.Visible = Entry.LinkOpen end
+            Icon.BackgroundTransparency = Entry.LinkOpen and 0.65 or 1
+        end)
+        Library:AttachTooltip(Icon, 'Bấm để mở / đóng phần chỉnh đi kèm')
+    end
 end
 
 local function RefreshKbPanel()
@@ -5760,16 +5864,33 @@ end
 
 -- Đăng ký 1 dòng vào bảng. GetKey: hàm trả về chữ phím, Run: hàm chạy, GetState: hàm trả true/false (tùy chọn)
 function Library:RegisterKeybind(Name, GetKey, Run, GetState)
+    local Seq
     for Index, E in ipairs(KeybindEntries) do
         if E.Name == Name then
-            if E.Row then E.Row:Destroy() end
+            DestroyKbRow(E)
+            Seq = E.Seq
             table.remove(KeybindEntries, Index)
             break
         end
     end
+    if not Seq then KbSeq = KbSeq + 1 Seq = KbSeq end
     table.insert(KeybindEntries, {
-        Name = Name, GetKey = GetKey, Run = Run or function() end, GetState = GetState
+        Name = Name, Seq = Seq, GetKey = GetKey, Run = Run or function() end, GetState = GetState
     })
+    if KbPanel and KbPanel.Parent then RefreshKbPanel() end
+end
+
+-- gắn 1 slider vào dòng keybind của toggle Owner (dòng đó có nút icon xổ slider xuống)
+function Library:RegisterKeybindLink(Owner, Spec)
+    local List = KbLinks[Owner]
+    if not List then List = {} KbLinks[Owner] = List end
+    for I, S in ipairs(List) do
+        if S.Name == Spec.Name then table.remove(List, I) break end
+    end
+    table.insert(List, Spec)
+    for _, E in ipairs(KeybindEntries) do
+        if E.Name == Owner and E.Row then DestroyKbRow(E) break end
+    end
     if KbPanel and KbPanel.Parent then RefreshKbPanel() end
 end
 
@@ -12244,45 +12365,20 @@ end)
 
 
 
-                    -- 4) Link = 'Tên toggle': ẩn element này, mở/đóng bằng nút icon cạnh ô phím của toggle đó
-                    if Opts and type(Opts.Link) == 'string' and Opts.Link ~= '' then
-                        local Child
-                        for _, C in next, Section:GetChildren() do
-                            if not Before[C] and C:IsA('GuiObject') then Child = C break end
-                        end
-                        local Owner = Section:FindFirstChild(Opts.Link .. 'ToggleHolder')
-                        if Child and Owner then
-                            LinkStyle(Child)
-                            local L = LinkMap[Opts.Link]
-                            if not L then
-                                L = { Items = {}, Open = false }
-                                LinkMap[Opts.Link] = L
-                                local KeyBox = Owner:FindFirstChild(Opts.Link .. 'KeyBox')
-                                local Btn = Utility:Create('ImageButton', {
-                                    Name = 'BBHLinkBtn', BackgroundColor3 = LinkColor(), BackgroundTransparency = 1,
-                                    Size = UDim2.fromOffset(22, 22), Image = LINK_ICON, ImageColor3 = LinkColor(),
-                                    AutoButtonColor = false, ZIndex = 6
-                                }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
-                                if KeyBox then
-                                    Btn.AnchorPoint = Vector2.new(0, 0.5)
-                                    Btn.Position = UDim2.new(0, -33, 0.5, 0)     -- bù UIPadding trái 7 của ô phím
-                                    Btn.Parent = KeyBox
-                                else
-                                    Btn.AnchorPoint = Vector2.new(1, 0.5)
-                                    Btn.Position = UDim2.new(0, 342, 0, 20)
-                                    Btn.Parent = Owner
-                                end
-                                L.Btn = Btn
-                                Library:AttachTooltip(Btn, 'Bấm để mở / đóng phần chỉnh đi kèm')
-                                Btn.MouseButton1Click:Connect(function()
-                                    L.Open = not L.Open
-                                    for _, It in ipairs(L.Items) do if It.Parent then It.Visible = L.Open end end
-                                    Btn.BackgroundTransparency = L.Open and 0.65 or 1
-                                end)
-                            end
-                            table.insert(L.Items, Child)
-                            Child.Visible = L.Open
-                        end
+                    -- 4) Link = 'Tên toggle': slider này hiện trong bảng Keybinds, dưới dòng của toggle đó
+                    if Opts and type(Opts.Link) == 'string' and Opts.Link ~= '' and FnName == 'CreateSlider' then
+                        Library:RegisterKeybindLink(Opts.Link, {
+                            Name = Name,
+                            Min = tonumber(Args[2]) or 1,
+                            Max = tonumber(Args[3]) or 100,
+                            Step = tonumber(Args[7]) or 1,
+                            Get = function()
+                                local H = Section:FindFirstChild(Name .. 'SliderHolder')
+                                local T = H and H:FindFirstChild(Name .. 'SliderNumberText')
+                                return T and tonumber(T.Text)
+                            end,
+                            Set = function(V) pcall(Result.Set, Result, V) end,
+                        })
                     end
 
                     -- 3) Tooltip khi hover
