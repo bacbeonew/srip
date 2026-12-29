@@ -5782,7 +5782,9 @@ end
 -- ================= BẢNG KEYBIND (kéo thả + thu nhỏ) =================
 local KeybindEntries = {}          -- { Name, GetKey, Run, GetState, Row, NameLabel, KeyLabel }
 local KbPanel, KbBody, KbEmpty, KbHeaderTitle
-local KbBase, KbW, KbMinH = 1, 230, 0
+local KbBase, KbW, KbFixedH = 1, 230, nil
+local KB_DEF_MAXH = 218            -- ~7 dòng
+local KbApplyBody, KbSyncHandles
 local KbVisible = false
 local KbMinimized = false
 local KbAccent = Color3.fromRGB(0, 125, 255)
@@ -6068,12 +6070,19 @@ local function BuildKbPanel()
                 Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4), Name = 'KbMinCorner' })
             })
         }),
-        Utility:Create('Frame', {
+        Utility:Create('ScrollingFrame', {
             Name = 'KbBody',
             BackgroundTransparency = 1,
+            BorderSizePixel = 0,
             LayoutOrder = 1,
             Size = UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
+            CanvasSize = UDim2.new(0, 0, 0, 0),
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            ScrollingDirection = Enum.ScrollingDirection.Y,
+            ScrollBarThickness = 3,
+            ScrollBarImageColor3 = Theme.SecondaryTextColor,
+            VerticalScrollBarInset = Enum.ScrollBarInset.None,
             ZIndex = 501
         }, {
             Utility:Create('UIPadding', {
@@ -6108,44 +6117,40 @@ local function BuildKbPanel()
     KbPanel.Active = true
     Header.Active = true
     KbBody.Active = true
-    -- ===== chỉnh size bảng keybind: cạnh phải = rộng, cạnh dưới = cao tối thiểu, góc = tỉ lệ, nút reset =====
+    -- ===== chỉnh size bảng keybind: cạnh phải = rộng, cạnh đáy = chiều cao danh sách (quá thì cuộn), góc = tỉ lệ, nút reset =====
     do
         local Limit = Instance.new('UISizeConstraint')
         Limit.Name = 'KbSizeLimit'
-        Limit.Parent = KbPanel
+        Limit.Parent = KbBody
 
+        -- tay nắm nằm trong Header (không bị xếp dọc), vị trí tính theo kích thước thật của bảng
         local Holder = Utility:Create('Frame', {
-            Name = 'UIResizeKbHolder', Parent = KbPanel, BackgroundTransparency = 1,
-            Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 999, ZIndex = 520
+            Name = 'UIResizeKbHolder', Parent = Header, BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 0), ZIndex = 520
         })
-        local function Handle(Name, Pos, Size, Vertical)
+        local function Handle(Name, Size, Vertical)
             local B = Utility:Create('TextButton', {
                 Name = Name, Parent = Holder, Text = '', AutoButtonColor = false, BorderSizePixel = 0,
-                BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = Pos, Size = Size, ZIndex = 520
+                BackgroundTransparency = 1, AnchorPoint = Vertical and Vector2.new(0, 0.5) or Vector2.new(0.5, 0),
+                Size = Size, ZIndex = 520
             })
             Utility:Create('Frame', {
-                Name = 'UIResizeKbPill', Parent = B, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                Name = 'UIResizeKbPill', Parent = B,
+                AnchorPoint = Vertical and Vector2.new(0, 0.5) or Vector2.new(0.5, 0),
+                Position = Vertical and UDim2.new(0, 2, 0.5, 0) or UDim2.new(0.5, 0, 0, 2),
                 Size = Vertical and UDim2.new(0, 8, 1, 0) or UDim2.new(1, 0, 0, 8),
-                BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.05, BorderSizePixel = 0, ZIndex = 520
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.05,
+                BorderSizePixel = 0, ZIndex = 520
             }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
             return B
         end
-        local WBar = Handle('UIResizeKbWidth', UDim2.new(1, 0, 0, -30), UDim2.fromOffset(30, 60), true)
-        local HBar = Handle('UIResizeKbHeight', UDim2.new(0.5, 0, 0, 0), UDim2.fromOffset(90, 30), false)
-
-        local function SyncBar()                       -- thanh phải nằm giữa chiều cao bảng
-            local H = KbPanel.KbPanelLayout.AbsoluteContentSize.Y
-            WBar.Position = UDim2.new(1, 0, 0, -H / 2)
-            WBar.Size = UDim2.fromOffset(30, math.max(40, H * 0.5))
-        end
-        KbPanel.KbPanelLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(SyncBar)
-        SyncBar()
+        local WBar = Handle('UIResizeKbWidth', UDim2.fromOffset(30, 60), true)
+        local HBar = Handle('UIResizeKbHeight', UDim2.fromOffset(90, 30), false)
 
         local T = 30                                -- tay kéo tam giác ở góc dưới phải
         local Grip = Utility:Create('TextButton', {
             Name = 'UIResizeKbGrip', Parent = Holder, Text = '', AutoButtonColor = false, BorderSizePixel = 0,
-            BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -1, 0, -1),
-            Size = UDim2.fromOffset(T, T), ZIndex = 520
+            BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 1), Size = UDim2.fromOffset(T, T), ZIndex = 520
         })
         for i = 0, T - 1 do
             Utility:Create('Frame', {
@@ -6163,19 +6168,44 @@ local function BuildKbPanel()
         end
 
         local RBtn = Utility:Create('ImageButton', {   -- nút reset trên thanh tiêu đề
-            Name = 'UIResizeKbReset', Parent = KbPanel.KbHeader, BackgroundTransparency = 1, ZIndex = 503,
+            Name = 'UIResizeKbReset', Parent = Header, BackgroundTransparency = 1, ZIndex = 503,
             AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -30, 0.5, 0), Size = UDim2.fromOffset(20, 20),
             Image = 'rbxassetid://135151305519903', ScaleType = Enum.ScaleType.Fit
         })
 
+        local function Sync()
+            local S = math.max(KbBase, 0.1)
+            local W, H = KbPanel.AbsoluteSize.X / S, KbPanel.AbsoluteSize.Y / S
+            if W <= 0 then return end
+            WBar.Position = UDim2.fromOffset(W, H / 2)
+            WBar.Size = UDim2.fromOffset(30, math.max(28, H * 0.5))
+            HBar.Position = UDim2.fromOffset(W / 2, H)
+            Grip.Position = UDim2.fromOffset(W - 1, H - 1)
+            HBar.Visible = not KbMinimized         -- thu nhỏ: chỉ còn kéo chiều ngang
+            Grip.Visible = not KbMinimized
+        end
+        KbPanel:GetPropertyChangedSignal('AbsoluteSize'):Connect(Sync)
+
         local function Apply()
             KbPanel.Size = UDim2.new(0, KbW, 0, 0)
-            Limit.MinSize = Vector2.new(0, KbMinH)
             local U = KbPanel:FindFirstChild('KbScale')
             if U then U.Scale = KbBase end
+            if not KbMinimized then
+                Limit.MaxSize = Vector2.new(math.huge, KbFixedH and math.huge or KB_DEF_MAXH)
+                if KbFixedH then
+                    KbBody.AutomaticSize = Enum.AutomaticSize.None
+                    KbBody.Size = UDim2.new(1, 0, 0, KbFixedH)
+                else
+                    KbBody.AutomaticSize = Enum.AutomaticSize.Y
+                    KbBody.Size = UDim2.new(1, 0, 0, 0)
+                end
+            end
+            Sync()
         end
+        KbApplyBody, KbSyncHandles = Apply, Sync
+
         RBtn.MouseButton1Click:Connect(function()
-            KbW, KbBase, KbMinH = 230, 1, 0
+            KbW, KbBase, KbFixedH = 230, 1, nil
             Apply()
         end)
 
@@ -6184,7 +6214,8 @@ local function BuildKbPanel()
         local function Bind(Btn, M)
             Btn.InputBegan:Connect(function(I)
                 if not IsClick(I) then return end
-                Mode, P0, W0, S0, H0 = M, I.Position, KbW, KbBase, KbMinH
+                Mode, P0, W0, S0 = M, I.Position, KbW, KbBase
+                H0 = KbFixedH or (KbBody.AbsoluteSize.Y / math.max(KbBase, 0.1))
                 Library:LockGameInput(true)
             end)
         end
@@ -6200,7 +6231,7 @@ local function BuildKbPanel()
             if Mode == 'width' then
                 KbW = math.clamp(W0 + D.X / S, 160, 520)
             elseif Mode == 'height' then
-                KbMinH = math.clamp(H0 + D.Y / S, 0, 700)
+                KbFixedH = math.clamp(H0 + D.Y / S, 60, 800)
             else
                 local VW = math.max(W0 * S0, 1)
                 KbBase = math.clamp(S0 * (VW + D.X) / VW, 0.5, 2.2)
@@ -6216,6 +6247,7 @@ local function BuildKbPanel()
         if KbBusy then return end
         KbBusy = true
         KbMinimized = not KbMinimized
+        if KbSyncHandles then KbSyncHandles() end
         MinBtn.Text = KbMinimized and '+' or '–'
         KbBody.ClipsDescendants = true
         if KbMinimized then
@@ -6226,15 +6258,15 @@ local function BuildKbPanel()
             task.wait(0.2)
             KbBody.Visible = false
         else
-            local H = KbBody.KbBodyLayout.AbsoluteContentSize.Y + 12
+            local H = KbFixedH or math.min(KbBody.KbBodyLayout.AbsoluteContentSize.Y + 12, KB_DEF_MAXH)
             KbBody.Visible = true
             KbBody.Size = UDim2.new(1, 0, 0, 0)
             Utility:Tween(KbBody, {Size = UDim2.new(1, 0, 0, H)}, 0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
             task.wait(0.25)
-            KbBody.AutomaticSize = Enum.AutomaticSize.Y
-            KbBody.Size = UDim2.new(1, 0, 0, 0)
+            if KbApplyBody then KbApplyBody() end
         end
-        KbBody.ClipsDescendants = false
+        KbBody.ClipsDescendants = true
+        if KbSyncHandles then KbSyncHandles() end
         KbBusy = false
     end)
 
