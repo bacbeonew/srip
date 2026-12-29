@@ -5498,6 +5498,14 @@ function Library:LockGameInput(On)
         end)
     end
 end
+function Library:HoldScroll(Obj, On)      -- tắt/bật cuộn của ScrollingFrame chứa Obj khi đang kéo
+    local SF = Obj and Obj:FindFirstAncestorWhichIsA('ScrollingFrame')
+    if not SF then return end
+    SF.ScrollingEnabled = not On
+    if On then
+        task.delay(10, function() if SF.Parent then SF.ScrollingEnabled = true end end)
+    end
+end
 ----------------------------
 function Library:SetScale(Percent)
     local Value = math.clamp((tonumber(Percent) or 100) / 100, 0.3, 1.5)
@@ -5903,6 +5911,7 @@ local function BuildKbRow(Entry)
             }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
 
             local Dragging, Acc = false, 0
+            Track.Active = true
             local function FromMouse()
                 local Sz = Track.AbsoluteSize.X
                 if Sz <= 0 then return end
@@ -5914,12 +5923,16 @@ local function BuildKbRow(Entry)
             Track.InputBegan:Connect(function(In)
                 if In.UserInputType == Enum.UserInputType.MouseButton1 or In.UserInputType == Enum.UserInputType.Touch then
                     Dragging = true
+                    Library:LockGameInput(true)
+                    Library:HoldScroll(Track, true)                    
                     FromMouse()
                 end
             end)
             table.insert(Entry.LinkConns, UserInputService.InputEnded:Connect(function(In)
                 if In.UserInputType == Enum.UserInputType.MouseButton1 or In.UserInputType == Enum.UserInputType.Touch then
                     Dragging = false
+                    Library:LockGameInput(false)
+                    Library:HoldScroll(Track, false)
                 end
             end))
             table.insert(Entry.LinkConns, RunService.Heartbeat:Connect(function(Dt)
@@ -6092,6 +6105,9 @@ local function BuildKbPanel()
     local Header = KbPanel.KbHeader
     KbBody = KbPanel.KbBody
     KbEmpty = KbBody.KbEmpty
+    KbPanel.Active = true
+    Header.Active = true
+    KbBody.Active = true
     -- ===== chỉnh size bảng keybind: cạnh phải = rộng, cạnh dưới = cao tối thiểu, góc = tỉ lệ, nút reset =====
     do
         local Limit = Instance.new('UISizeConstraint')
@@ -6102,25 +6118,30 @@ local function BuildKbPanel()
             Name = 'UIResizeKbHolder', Parent = KbPanel, BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 999, ZIndex = 520
         })
-        local function Handle(Name, Pos, Size)
-            return Utility:Create('TextButton', {
+        local function Handle(Name, Pos, Size, Vertical)
+            local B = Utility:Create('TextButton', {
                 Name = Name, Parent = Holder, Text = '', AutoButtonColor = false, BorderSizePixel = 0,
-                AnchorPoint = Vector2.new(0.5, 0.5), Position = Pos, Size = Size, ZIndex = 520,
-                BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.05
+                BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = Pos, Size = Size, ZIndex = 520
+            })
+            Utility:Create('Frame', {
+                Name = 'UIResizeKbPill', Parent = B, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                Size = Vertical and UDim2.new(0, 8, 1, 0) or UDim2.new(1, 0, 0, 8),
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.05, BorderSizePixel = 0, ZIndex = 520
             }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
+            return B
         end
-        local WBar = Handle('UIResizeKbWidth', UDim2.new(1, 0, 0, -30), UDim2.fromOffset(6, 60))
-        local HBar = Handle('UIResizeKbHeight', UDim2.new(0.5, 0, 0, 0), UDim2.fromOffset(60, 6))
+        local WBar = Handle('UIResizeKbWidth', UDim2.new(1, 0, 0, -30), UDim2.fromOffset(30, 60), true)
+        local HBar = Handle('UIResizeKbHeight', UDim2.new(0.5, 0, 0, 0), UDim2.fromOffset(90, 30), false)
 
         local function SyncBar()                       -- thanh phải nằm giữa chiều cao bảng
             local H = KbPanel.KbPanelLayout.AbsoluteContentSize.Y
             WBar.Position = UDim2.new(1, 0, 0, -H / 2)
-            WBar.Size = UDim2.fromOffset(6, math.max(30, H * 0.5))
+            WBar.Size = UDim2.fromOffset(30, math.max(40, H * 0.5))
         end
         KbPanel.KbPanelLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(SyncBar)
         SyncBar()
 
-        local T = 20                                   -- tay kéo tam giác ở góc dưới phải
+        local T = 30                                -- tay kéo tam giác ở góc dưới phải
         local Grip = Utility:Create('TextButton', {
             Name = 'UIResizeKbGrip', Parent = Holder, Text = '', AutoButtonColor = false, BorderSizePixel = 0,
             BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -1, 0, -1),
@@ -6133,7 +6154,7 @@ local function BuildKbPanel()
                 BackgroundColor3 = Theme.SecondaryElementColor, BorderSizePixel = 0, ZIndex = 520
             })
         end
-        for _, V in ipairs({ { 14, 9 }, { 16, 4 } }) do
+        for _, V in ipairs({ { 20, 13 }, { 24, 6 } }) do
             Utility:Create('Frame', {
                 Name = 'UIResizeKbLine', Parent = Grip, ZIndex = 521, AnchorPoint = Vector2.new(0.5, 0.5),
                 Position = UDim2.fromOffset(V[1], V[1]), Size = UDim2.fromOffset(V[2], 2), Rotation = -45,
@@ -7885,24 +7906,23 @@ end
         end
     end
     do
+  
         local function Handle(Name, Anchor, Pos, Size)
-            return Utility:Create('TextButton', {
+            local Vertical = (Size.X.Scale == 0)
+            local B = Utility:Create('TextButton', {
                 Name = Name, Parent = Main, Text = '', AutoButtonColor = false, BorderSizePixel = 0,
-                AnchorPoint = Anchor, Position = Pos, Size = Size, ZIndex = 450,
-                BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.05
-            }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
-        end
-        local Dock = Utility:Create('Frame', {                       -- "tai" dính vào góc dưới phải của UI
-            Name = 'UIResizeDock', Parent = Main, AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 1, -1),
-            Size = UDim2.fromOffset(34, 31), BackgroundColor3 = Theme.BackgroundColor, BorderSizePixel = 0, ZIndex = 449
-        }, {
-            Utility:Create('UICorner', { CornerRadius = UDim.new(0, 6) }),
-            Utility:Create('Frame', {                                -- che 2 góc trên để mép trên phẳng, liền với UI
-                Name = 'UIResizeDockTop', Size = UDim2.new(1, 0, 0, 10), BackgroundColor3 = Theme.BackgroundColor,
-                BorderSizePixel = 0, ZIndex = 449
+                BackgroundTransparency = 1, AnchorPoint = Anchor, Position = Pos, ZIndex = 450,
+                Size = Vertical and UDim2.new(0, 30, Size.Y.Scale, Size.Y.Offset) or UDim2.new(Size.X.Scale, Size.X.Offset, 0, 30)
             })
-        })
-
+            Utility:Create('Frame', {
+                Name = 'UIResizePill', Parent = B, BorderSizePixel = 0, ZIndex = 450,
+                BackgroundColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 0.05,
+                AnchorPoint = Vertical and Vector2.new(0, 0.5) or Vector2.new(0.5, 0),
+                Position = Vertical and UDim2.new(0, 0, 0.5, 0) or UDim2.new(0.5, 0, 0, 0),
+                Size = Vertical and UDim2.new(0, 6, 1, 0) or UDim2.new(1, 0, 0, 6)
+            }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
+            return B
+        end
 
         local T = 26
         local Corner = Utility:Create('TextButton', {            -- vùng bấm kéo, nằm trong góc UI
@@ -7992,7 +8012,12 @@ end
             end)
         end
         Bind(Corner, 'scale') Bind(HeightBar, 'height') Bind(WidthBar, 'width')
-
+        local CornerHit = Utility:Create('TextButton', {
+            Name = 'UIResizeGripHit', Parent = Main, Text = '', AutoButtonColor = false, BorderSizePixel = 0,
+            BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 8, 1, 8),
+            Size = UDim2.fromOffset(52, 52), ZIndex = 449
+        })
+        Bind(CornerHit, 'scale')
         UserInputService.InputEnded:Connect(function(I)
             if IsClick(I) then
                 Library:LockGameInput(false)
@@ -8174,7 +8199,10 @@ end
             Utility:Tween(TabButton.Parent[TabName..'ButtonText'], {TextColor3 = Theme.PrimaryTextColor}, 0.25)
             Utility:Tween(TabButton.Parent[TabName..'ButtonImage'], {ImageColor3 = Theme.PrimaryTextColor}, 0.25)
             end
-        TabButton.MouseButton1Down:Connect(ShowThisTab)
+        TabButton.MouseButton1Click:Connect(function()
+            if Library.ClickBlocked() then return end
+            ShowThisTab()
+        end)
         TabSwitchers[TabName] = ShowThisTab 
 
         local Sections = {}
@@ -9560,14 +9588,17 @@ SliderNumber.Text = FmtVal(CurrentValue)
                 SliderButton.MouseButton1Down:Connect(function()
                     SliderMoveTo()
                     Utility:Tween(SliderNumber, {TextColor3 = Theme.PrimaryTextColor}, SliderTime)
+                    Library:HoldScroll(SliderButton, true)
 
                     local MoveConnection = Mouse.Move:Connect(SliderMoveTo)
                     local ReleaseConnection
                     ReleaseConnection = UserInputService.InputEnded:Connect(function(Input)
-                        if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+                        if Input.UserInputType == Enum.UserInputType.MouseButton1
+                        or Input.UserInputType == Enum.UserInputType.Touch then
                             SliderMoveTo()
                             MoveConnection:Disconnect()
                             ReleaseConnection:Disconnect()
+                            Library:HoldScroll(SliderButton, false)
                         end
                     end)
                 end)
@@ -11253,6 +11284,7 @@ PlaceCircles(DefaultColor)
 
                 UserInputService.InputEnded:Connect(function(Input)
                     if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+                        Library:HoldScroll(RGBPicker, false)
                         if DarknessPicked then 
                             DarknessPicked = false 
                         elseif RGBPicked then
@@ -11264,11 +11296,13 @@ PlaceCircles(DefaultColor)
 
                 RGBPicker.MouseButton1Down:Connect(function()
                     RGBPicked = true
+                    Library:HoldScroll(RGBPicker, true)
                     PickDrag()
                 end)
 
                 DarknessPicker.MouseButton1Down:Connect(function()
                     DarknessPicked = true
+                    Library:HoldScroll(DarknessPicker, true)
                     PickDrag()
                 end)
                 
@@ -11950,8 +11984,8 @@ end)
                     Apply(true)
                 end
 
-                RGBPicker.MouseButton1Down:Connect(function() RGBPicked = true; DragMove() end)
-                DarkPicker.MouseButton1Down:Connect(function() DarkPicked = true; DragMove() end)
+                RGBPicker.MouseButton1Down:Connect(function() RGBPicked = true; Library:HoldScroll(RGBPicker, true); DragMove() end)
+                DarkPicker.MouseButton1Down:Connect(function() DarkPicked = true; Library:HoldScroll(DarkPicker, true); DragMove() end)
 
                 local C1 = UserInputService.InputChanged:Connect(function(Input)
                     if Input.UserInputType == Enum.UserInputType.MouseMovement
@@ -11961,6 +11995,7 @@ end)
                     if Input.UserInputType == Enum.UserInputType.MouseButton1
                     or Input.UserInputType == Enum.UserInputType.Touch then
                         RGBPicked, DarkPicked = false, false
+                        Library:HoldScroll(RGBPicker, false)
                     end
                 end)
                 Ihatethisui['TC_'..Name] = { Break = function() C1:Disconnect(); C2:Disconnect() end }
@@ -12121,17 +12156,6 @@ end)
                 local GroupName = GroupName or 'Sliders'
                
                
-               
-               
-               
-               
-               
-               
-               
-               
-               
-               
-               
                 local GroupFunctions = {}
                 local Count = 0
                 local HeaderH, RowH = 30, 46
@@ -12289,7 +12313,7 @@ end)
                     Track.MouseButton1Down:Connect(function()
                         MoveTo()
                         local Move = UserInputService.InputChanged:Connect(function(Input)
-                            if Input.UserInputType == Enum.UserInputType.MouseMovement then MoveTo() end
+                            if Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch then MoveTo() end
                         end)
                         local End
                         End = UserInputService.InputEnded:Connect(function(Input)
@@ -12439,11 +12463,11 @@ end)
         Dragging = true
         SeekTo()
         local Move = UserInputService.InputChanged:Connect(function(I)
-            if I.UserInputType == Enum.UserInputType.MouseMovement then SeekTo() end
+                        if I.UserInputType == Enum.UserInputType.MouseMovement or I.UserInputType == Enum.UserInputType.Touch then SeekTo() end
         end)
         local End
         End = UserInputService.InputEnded:Connect(function(I)
-            if I.UserInputType == Enum.UserInputType.MouseButton1 then
+                        if I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch then
                 Dragging = false
                 Move:Disconnect()
                 End:Disconnect()
