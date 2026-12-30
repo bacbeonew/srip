@@ -1379,11 +1379,37 @@ function Library:SetConfigScope(On)
     ConfigScopeOn = On ~= false
 end
 
+-- ===== layout (size UI / keybind / group nổi) lưu chung trong config =====
+local LayoutProviders = {}
+function Library:RegisterLayout(Key, Get, Set)
+    LayoutProviders[Key] = { Get = Get, Set = Set }
+end
+ConfigUpdates['BBH_Layout'] = {
+    Set = function(_, V)
+        if type(V) ~= 'table' then return end
+        for K, T in next, V do
+            local P = LayoutProviders[K]
+            if P and P.Set and type(T) == 'table' then
+                task.spawn(function()
+                    local Ok, E = pcall(P.Set, T)
+                    if not Ok then warn('[BBH Layout] ' .. tostring(K) .. ': ' .. tostring(E)) end
+                end)
+            end
+        end
+    end
+}
+
 local function EncodeConfig()
     local Copy = {}
     for K, V in next, Config do
         if not ConfigIgnore[K] and K ~= THEME_KEY then Copy[K] = V end   -- bỏ màu theme
     end
+    local L = {}
+    for K, P in next, LayoutProviders do
+        local Ok, V = pcall(P.Get)
+        if Ok and V ~= nil then L[K] = V end
+    end
+    Copy['BBH_Layout'] = L
     return HttpService:JSONEncode(Copy)
 end
 
@@ -5432,6 +5458,7 @@ DragButton.InputBegan:Connect(function(Input)
     if Input.UserInputType == Enum.UserInputType.MouseButton1
     or Input.UserInputType == Enum.UserInputType.Touch then
 
+        if not Library:GestureBegin(Input) then return end
         Dragging = true
         Library:LockGameInput(true)
         DragStart = Input.Position
@@ -5443,13 +5470,14 @@ DragButton.InputBegan:Connect(function(Input)
                 Dragging = false
                 Library:LockGameInput(false)
                 Library.MainDragAbs = nil
+                Library:GestureEnd(Input)
             end
         end)
     end
 end)
 
 UserInputService.InputChanged:Connect(function(Input)
-    if Dragging then
+    if Dragging and Library:GestureOwns(Input) then
         if Input.UserInputType == Enum.UserInputType.MouseMovement
         or Input.UserInputType == Enum.UserInputType.Touch then
 
@@ -5487,8 +5515,6 @@ function Library:LockGameInput(On)
     end)
     pcall(function()
         local PM = require(game:GetService('Players').LocalPlayer:WaitForChild('PlayerScripts'):WaitForChild('PlayerModule'))
-        local Controls = PM:GetControls()
-        if On then Controls:Disable() else Controls:Enable() end
         local AC = PM:GetCameras().activeCameraController
         if AC and AC.Enable then AC:Enable(not On) end
     end)
@@ -5504,6 +5530,42 @@ function Library:HoldScroll(Obj, On)      -- tắt/bật cuộn của ScrollingF
     SF.ScrollingEnabled = not On
     if On then
         task.delay(10, function() if SF.Parent then SF.ScrollingEnabled = true end end)
+    end
+end
+-- ===== trọng tài cử chỉ: mỗi lúc chỉ 1 thao tác nắm/kéo, theo đúng ngón đã nắm =====
+local GestureOwner
+local ScrollSaved = {}
+function Library:LockScroll(On)
+    if On then
+        for _, SF in ipairs(Container:GetDescendants()) do
+            if SF:IsA('ScrollingFrame') and SF.ScrollingEnabled then
+                ScrollSaved[SF] = true
+                SF.ScrollingEnabled = false
+            end
+        end
+    else
+        for SF in pairs(ScrollSaved) do if SF.Parent then SF.ScrollingEnabled = true end end
+        table.clear(ScrollSaved)
+    end
+end
+function Library:GestureBegin(Input)
+    local O = GestureOwner
+    if O and O ~= Input and O.UserInputState ~= Enum.UserInputState.End then return false end
+    GestureOwner = Input
+    Library:LockScroll(true)
+    return true
+end
+function Library:GestureOwns(Input)           -- Input này (di chuyển / nhả) có thuộc cú nắm đang giữ không
+    local O = GestureOwner
+    if not O then return false end
+    if O.UserInputType == Enum.UserInputType.Touch then return Input == O end
+    return Input == O or Input.UserInputType == Enum.UserInputType.MouseMovement
+        or Input.UserInputType == Enum.UserInputType.MouseButton1
+end
+function Library:GestureEnd(Input)
+    if GestureOwner and Library:GestureOwns(Input) then
+        GestureOwner = nil
+        Library:LockScroll(false)
     end
 end
 ----------------------------
@@ -5531,6 +5593,17 @@ function Library:GetGuiMouse()
     return M - (Eff - ScreenProbe.AbsolutePosition)
 end
 
+function Library:TrackPointer(Input)         -- trả hàm lấy vị trí GUI hiện tại của đúng ngón này
+    if Input and Input.UserInputType == Enum.UserInputType.Touch then
+        local P = Input.Position
+        local Off = Library:GetGuiMouse() - Vector2.new(P.X, P.Y)
+        return function()
+            local Q = Input.Position
+            return Vector2.new(Q.X, Q.Y) + Off
+        end
+    end
+    return function() return Library:GetGuiMouse() end
+end
 
 
 
@@ -5787,6 +5860,14 @@ local KB_DEF_MAXH = 218            -- ~7 dòng
 local KbApplyBody, KbSyncHandles
 local KbVisible = false
 local KbMinimized = false
+Library:RegisterLayout('Keybind', function()
+    return { W = KbW, S = KbBase, H = KbFixedH }
+end, function(T)
+    KbW = math.clamp(tonumber(T.W) or 230, 160, 520)
+    KbBase = math.clamp(tonumber(T.S) or 1, 0.5, 2.2)
+    KbFixedH = tonumber(T.H)
+    if KbApplyBody then KbApplyBody() end      -- nếu bảng chưa tạo thì lúc tạo sẽ tự lấy các giá trị này
+end)
 local KbAccent = Color3.fromRGB(0, 125, 255)
 local KbLinks = {}      -- [tên toggle] = { {Name, Min, Max, Step, Get, Set}, ... }
 local KbSeq = 0
@@ -5913,26 +5994,31 @@ local function BuildKbRow(Entry)
             }, { Utility:Create('UICorner', { CornerRadius = UDim.new(0, 4) }) })
 
             local Dragging, Acc = false, 0
+            local SliderIn
             Track.Active = true
             local function FromMouse()
                 local Sz = Track.AbsoluteSize.X
                 if Sz <= 0 then return end
-                local F = math.clamp((UserInputService:GetMouseLocation().X - Track.AbsolutePosition.X) / Sz, 0, 1)
+                local F = math.clamp((((SliderIn and SliderIn.UserInputType == Enum.UserInputType.Touch) and SliderIn.Position.X or UserInputService:GetMouseLocation().X) - Track.AbsolutePosition.X) / Sz, 0, 1)
                 local St = Spec.Step > 0 and Spec.Step or 1
                 local V = Spec.Min + math.floor((Spec.Max - Spec.Min) * F / St + 0.5) * St
                 Spec.Set(math.clamp(V, Spec.Min, Spec.Max))
             end
             Track.InputBegan:Connect(function(In)
                 if In.UserInputType == Enum.UserInputType.MouseButton1 or In.UserInputType == Enum.UserInputType.Touch then
+                    if not Library:GestureBegin(In) then return end
                     Dragging = true
+                    SliderIn = In
                     Library:LockGameInput(true)
                     Library:HoldScroll(Track, true)                    
                     FromMouse()
                 end
             end)
             table.insert(Entry.LinkConns, UserInputService.InputEnded:Connect(function(In)
-                if In.UserInputType == Enum.UserInputType.MouseButton1 or In.UserInputType == Enum.UserInputType.Touch then
+                if Dragging and Library:GestureOwns(In) and (In.UserInputType == Enum.UserInputType.MouseButton1 or In.UserInputType == Enum.UserInputType.Touch) then
                     Dragging = false
+                    SliderIn = nil
+                    Library:GestureEnd(In)                    
                     Library:LockGameInput(false)
                     Library:HoldScroll(Track, false)
                 end
@@ -6214,6 +6300,7 @@ local function BuildKbPanel()
         local function Bind(Btn, M)
             Btn.InputBegan:Connect(function(I)
                 if not IsClick(I) then return end
+                if not Library:GestureBegin(I) then return end
                 Mode, P0, W0, S0 = M, I.Position, KbW, KbBase
                 H0 = KbFixedH or (KbBody.AbsoluteSize.Y / math.max(KbBase, 0.1))
                 Library:LockGameInput(true)
@@ -6276,6 +6363,7 @@ local function BuildKbPanel()
     Header.InputBegan:Connect(function(Input)
         if Input.UserInputType == Enum.UserInputType.MouseButton1
         or Input.UserInputType == Enum.UserInputType.Touch then
+            if not Library:GestureBegin(Input) then return end
             Dragging = true
             Library:LockGameInput(true)
             DragStart = Input.Position
@@ -6285,12 +6373,13 @@ local function BuildKbPanel()
                 if Input.UserInputState == Enum.UserInputState.End then
                     Dragging = false
                     Library:LockGameInput(false)
+                    Library:GestureEnd(Input)
                 end
             end)
         end
     end)
     UserInputService.InputChanged:Connect(function(Input)
-        if Dragging and (Input.UserInputType == Enum.UserInputType.MouseMovement
+        if Dragging and Library:GestureOwns(Input) and (Input.UserInputType == Enum.UserInputType.MouseMovement
         or Input.UserInputType == Enum.UserInputType.Touch) then
             local Delta = Input.Position - DragStart
             Delta = Library:ClampDelta(StartAbsKb, Vector2.new(Delta.X, Delta.Y), KbPanel.AbsoluteSize)
@@ -8029,15 +8118,58 @@ end
 
 
 
-
+        -- lưu / nạp size UI theo từng thiết bị (PC và Mobile riêng)
+        do
+            local Dev = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) and 'Mobile' or 'PC'
+            local Loaded = {}
+            Library:RegisterLayout('Window', function()
+                local Out = {}
+                for K, V in next, Loaded do Out[K] = V end      -- giữ phần của thiết bị kia
+                Out[Dev] = { Scale = MainScale.Scale, H = WindowHeight, DW = UserDW, Narrow = NarrowPref and true or false }
+                return Out
+            end, function(T)
+                Loaded = T
+                local D = T[Dev]
+                if type(D) ~= 'table' then return end
+                local A = Main.AnchorPoint
+                local W0, H0, S0, P0 = WindowWidth, WindowHeight, MainScale.Scale, Main.Position
+                MainScale.Scale = math.clamp(tonumber(D.Scale) or S0, 0.3, 1.5)
+                WindowHeight = tonumber(D.H) or WindowHeight
+                if tonumber(D.DW) then UserDW = tonumber(D.DW) end
+                NarrowPref = D.Narrow == true
+                Layout()
+                Main.Position = UDim2.new(P0.X.Scale, P0.X.Offset + A.X * (WindowWidth - W0 * S0),
+                                          P0.Y.Scale, P0.Y.Offset + A.Y * (WindowHeight - H0 * S0))
+                KeepOnScreen()
+            end)
+        end
 
 
 
         local Mode, P0, S0, W0, H0, DW0, Pos0
+        local Fitting = false
+        local function FitScreen()                  -- UI to hơn màn hình => tự thu nhỏ lại cho vừa
+            if Fitting or IsMinimized then return end
+            local Scr = Container.AbsoluteSize
+            if Scr.X <= 0 then return end
+            local MaxS = math.min((Scr.X - 8) / math.max(WindowWidth, 1), (Scr.Y - 40) / math.max(WindowHeight, 1))
+            if MainScale.Scale > MaxS + 0.001 then
+                Fitting = true
+                MainScale.Scale = math.max(0.25, MaxS)
+                KeepOnScreen()
+                Fitting = false
+            end
+        end
+        Main:GetPropertyChangedSignal('AbsoluteSize'):Connect(function()
+            if Mode == nil then task.defer(FitScreen) end
+        end)
+        Container:GetPropertyChangedSignal('AbsoluteSize'):Connect(FitScreen)   -- xoay màn hình
+        task.defer(FitScreen)
         local function IsClick(I) return I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch end
         local function Bind(Btn, M)
             Btn.InputBegan:Connect(function(I)
                 if not IsClick(I) or IsMinimized then return end
+                if not Library:GestureBegin(I) then return end
                 Mode, P0, Pos0 = M, I.Position, Main.Position
                 Library:LockGameInput(true)
                 S0, W0, H0, DW0 = MainScale.Scale, WindowWidth, WindowHeight, WindowWidth - CurBase
@@ -8051,31 +8183,36 @@ end
         })
         Bind(CornerHit, 'scale')
         UserInputService.InputEnded:Connect(function(I)
-            if IsClick(I) then
-                Library:LockGameInput(false)
-                if Mode then KeepOnScreen() end
+            if IsClick(I) and Mode and Library:GestureOwns(I) then
+                Library:GestureEnd(I)
                 Mode = nil
+                Library.ClickLockUntil = os.clock() + 0.3
+                Library:LockGameInput(false)
             end
         end)
         UserInputService.InputChanged:Connect(function(I)
-            if not Mode then return end
+            if not Mode or not Library:GestureOwns(I) then return end
             if I.UserInputType ~= Enum.UserInputType.MouseMovement and I.UserInputType ~= Enum.UserInputType.Touch then return end
             local A, D = Main.AnchorPoint, I.Position - P0
             local S = math.max(MainScale.Scale, 0.1)
             local DX, DY = 0, 0          -- bù vị trí để góc trên trái đứng yên
             if Mode == 'scale' then
                 local VW = math.max(W0 * S0, 1)
-                local S1 = math.clamp(S0 * (VW + D.X) / VW, 0.3, 1.5)
+                local Scr = Container.AbsoluteSize
+                local Cap = math.max(0.3, math.min(1.5, (Scr.X - 8) / math.max(W0, 1), (Scr.Y - 40) / math.max(H0, 1)))
+                local S1 = math.clamp(S0 * (VW + D.X) / VW, 0.3, Cap)
                 MainScale.Scale = S1
                 DX, DY = A.X * W0 * (S1 - S0), A.Y * H0 * (S1 - S0)
             elseif Mode == 'height' then
-                WindowHeight = math.clamp(H0 + D.Y / S, 300, 900)
+                local CapH = math.max(150, math.min(900, (Container.AbsoluteSize.Y - 40) / S))
+                WindowHeight = math.clamp(H0 + D.Y / S, math.min(300, CapH), CapH)
                 Layout()
                 DY = A.Y * (WindowHeight - H0) * S
             else
 
                 local MinW = (CurBase > BASE_WINDOW_W) and 500 or 360
-                UserDW = math.clamp(DW0 + D.X / S, MinW - CurBase, 1100 - 840)
+                local CapW = math.min(1100 - 840, (Container.AbsoluteSize.X - 8) / S - CurBase)
+                UserDW = math.clamp(DW0 + D.X / S, MinW - CurBase, math.max(MinW - CurBase, CapW))
 
 
                 Layout()
@@ -9606,31 +9743,38 @@ SliderNumber.FocusLost:Connect(function()
     SetSliderValue(SliderNumber.Text)
 end)
 --------------------------------------------------------
+                 local SlidePos
                 local function SliderMoveTo()
-                    local Fraction = math.clamp((Mouse.X - SliderButton.AbsolutePosition.X) / SliderButton.AbsoluteSize.X, 0, 1)
-CurrentValue = SnapVal(((tonumber(MaximumValue) - tonumber(MinimumValue)) * Fraction) + tonumber(MinimumValue))
-SliderNumber.Text = FmtVal(CurrentValue)
+                    local X = SlidePos and SlidePos().X or Mouse.X
+                    local Fraction = math.clamp((X - SliderButton.AbsolutePosition.X) / SliderButton.AbsoluteSize.X, 0, 1)
+                    CurrentValue = SnapVal(((tonumber(MaximumValue) - tonumber(MinimumValue)) * Fraction) + tonumber(MinimumValue))
+                    SliderNumber.Text = FmtVal(CurrentValue)
                     Config[Name] = CurrentValue
                     Utility:Tween(SliderTrail, {Size = UDim2.new(Fraction, 0, 0, 10)}, SliderTime)
-                    task.spawn(function()
-                        Callback(CurrentValue)
-                    end)
+                    task.spawn(function() Callback(CurrentValue) end)
                 end
 
-                SliderButton.MouseButton1Down:Connect(function()
+                SliderButton.InputBegan:Connect(function(I)
+                    if I.UserInputType ~= Enum.UserInputType.MouseButton1 and I.UserInputType ~= Enum.UserInputType.Touch then return end
+                    if not Library:GestureBegin(I) then return end
+                    SlidePos = Library:TrackPointer(I)
                     SliderMoveTo()
                     Utility:Tween(SliderNumber, {TextColor3 = Theme.PrimaryTextColor}, SliderTime)
-                    Library:HoldScroll(SliderButton, true)
 
                     local MoveConnection = Mouse.Move:Connect(SliderMoveTo)
+                    local TouchConn = UserInputService.InputChanged:Connect(function(C)
+                        if C == I then SliderMoveTo() end
+                    end)
                     local ReleaseConnection
                     ReleaseConnection = UserInputService.InputEnded:Connect(function(Input)
-                        if Input.UserInputType == Enum.UserInputType.MouseButton1
-                        or Input.UserInputType == Enum.UserInputType.Touch then
+                        if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch)
+                        and Library:GestureOwns(Input) then
                             SliderMoveTo()
                             MoveConnection:Disconnect()
+                            TouchConn:Disconnect()
                             ReleaseConnection:Disconnect()
-                            Library:HoldScroll(SliderButton, false)
+                            SlidePos = nil
+                            Library:GestureEnd(Input)
                         end
                     end)
                 end)
@@ -11243,8 +11387,9 @@ PlaceCircles(DefaultColor)
                 local DarknessPicked = false
 
                 -- // Based off xHeptc's functions | https://v3rmillion.net/member.php?action=profile&uid=1347047
+                local PickPos, PickIn
                 local function PickDrag()
-                    local GM = Library:GetGuiMouse()
+                    local GM = PickPos and PickPos() or Library:GetGuiMouse()
            
                     if RGBPicked then
                         local MouseXPosition = GM.X - RGBPicker.AbsolutePosition.X
@@ -11280,7 +11425,7 @@ PlaceCircles(DefaultColor)
                         end
 
                     elseif DarknessPicked then
-                        local MouseYPosition = Mouse.Y - DarknessPicker.AbsolutePosition.Y
+                        local MouseYPosition = GM.Y - DarknessPicker.AbsolutePosition.Y
 
                         local CircleYSize = DarknessPickerCircle.AbsoluteSize.Y / 2
 
@@ -11310,33 +11455,37 @@ PlaceCircles(DefaultColor)
             end
                 Mouse.Move:Connect(PickDrag)
                 UserInputService.InputChanged:Connect(function(I)
-                    if I.UserInputType == Enum.UserInputType.Touch then PickDrag() end
+                    if PickIn and I == PickIn then PickDrag() end
                 end)
                 
 
                 UserInputService.InputEnded:Connect(function(Input)
-                    if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
-                        Library:HoldScroll(RGBPicker, false)
-                        if DarknessPicked then 
-                            DarknessPicked = false 
-                        elseif RGBPicked then
-                            RGBPicked = false
-                        end
+                    if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch)
+                    and PickIn and Library:GestureOwns(Input) then
+                        Library:GestureEnd(Input)
+                        PickIn, PickPos = nil, nil
+                        RGBPicked, DarknessPicked = false, false
                     end
                 end)
                 -- // End
 
-                RGBPicker.MouseButton1Down:Connect(function()
+                RGBPicker.InputBegan:Connect(function(I)
+                    if I.UserInputType ~= Enum.UserInputType.MouseButton1 and I.UserInputType ~= Enum.UserInputType.Touch then return end
+                    if not Library:GestureBegin(I) then return end
+                    PickIn, PickPos = I, Library:TrackPointer(I)
                     RGBPicked = true
-                    Library:HoldScroll(RGBPicker, true)
                     PickDrag()
                 end)
 
-                DarknessPicker.MouseButton1Down:Connect(function()
+                DarknessPicker.InputBegan:Connect(function(I)
+                    if I.UserInputType ~= Enum.UserInputType.MouseButton1 and I.UserInputType ~= Enum.UserInputType.Touch then return end
+                    if not Library:GestureBegin(I) then return end
+                    PickIn, PickPos = I, Library:TrackPointer(I)
                     DarknessPicked = true
-                    Library:HoldScroll(DarknessPicker, true)
                     PickDrag()
                 end)
+
+
                 
                 function ColorpickerFunctions:Set(Value)
                     --local NewColor = Color3.fromRGB(Value.R, Value.G, Value.B)
@@ -11994,8 +12143,9 @@ end)
                 --     return M.X, M.Y - Inset.Y
                 -- end
 
+                local PickPos, PickIn
                 local function MousePos()
-                    local M = Library:GetGuiMouse()
+                    local M = PickPos and PickPos() or Library:GetGuiMouse()
                     return M.X, M.Y
                 end
 
@@ -12016,18 +12166,27 @@ end)
                     Apply(true)
                 end
 
-                RGBPicker.MouseButton1Down:Connect(function() RGBPicked = true; Library:HoldScroll(RGBPicker, true); DragMove() end)
-                DarkPicker.MouseButton1Down:Connect(function() DarkPicked = true; Library:HoldScroll(DarkPicker, true); DragMove() end)
+                local function PickBegin(Which)
+                    return function(I)
+                        if I.UserInputType ~= Enum.UserInputType.MouseButton1 and I.UserInputType ~= Enum.UserInputType.Touch then return end
+                        if not Library:GestureBegin(I) then return end
+                        PickIn, PickPos = I, Library:TrackPointer(I)
+                        if Which == 'rgb' then RGBPicked = true else DarkPicked = true end
+                        DragMove()
+                    end
+                end
+                RGBPicker.InputBegan:Connect(PickBegin('rgb'))
+                DarkPicker.InputBegan:Connect(PickBegin('dark'))
 
                 local C1 = UserInputService.InputChanged:Connect(function(Input)
-                    if Input.UserInputType == Enum.UserInputType.MouseMovement
-                    or Input.UserInputType == Enum.UserInputType.Touch then DragMove() end
+                    if Input.UserInputType == Enum.UserInputType.MouseMovement or (PickIn and Input == PickIn) then DragMove() end
                 end)
                 local C2 = UserInputService.InputEnded:Connect(function(Input)
-                    if Input.UserInputType == Enum.UserInputType.MouseButton1
-                    or Input.UserInputType == Enum.UserInputType.Touch then
+                    if (Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch)
+                    and PickIn and Library:GestureOwns(Input) then
+                        Library:GestureEnd(Input)
+                        PickIn, PickPos = nil, nil
                         RGBPicked, DarkPicked = false, false
-                        Library:HoldScroll(RGBPicker, false)
                     end
                 end)
                 Ihatethisui['TC_'..Name] = { Break = function() C1:Disconnect(); C2:Disconnect() end }
@@ -13578,6 +13737,9 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = true
                 Zoom = FLOAT_SCALE
                 FW = math.min(GW, 700)
                 FH = math.min(Group.Size.Y.Offset + 58, FLOAT_MAX_H)
+                local Scr = Container.AbsoluteSize
+                Zoom = math.min(Zoom, math.max(0.5, (Scr.X * 2 / 3) / math.max(FW, 1)))
+                FH = math.min(FH, math.max(100, Scr.Y * 2 / 3 / Zoom))                
                 Float = Utility:Create('Frame', {
                     Name = GroupName..'Float',
                     Parent = Container,
@@ -13686,11 +13848,13 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
                 Grip.InputBegan:Connect(function(Input)
                     if Input.UserInputType ~= Enum.UserInputType.MouseButton1
                     and Input.UserInputType ~= Enum.UserInputType.Touch then return end
+                    if not Library:GestureBegin(Input) then return end
                     Resizing, RS0, RW0, RH0, RZ0 = true, Input.Position, FW, FH, Zoom
                     local RConn
                     RConn = Input.Changed:Connect(function()
                         if Input.UserInputState == Enum.UserInputState.End then
                             Resizing = false
+                            Library:GestureEnd(Input)
                             RConn:Disconnect()
                         end
                     end)
@@ -13711,6 +13875,7 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
             TB.InputBegan:Connect(function(Input)
                 if Input.UserInputType ~= Enum.UserInputType.MouseButton1
                 and Input.UserInputType ~= Enum.UserInputType.Touch then return end
+                if not Library:GestureBegin(Input) then return end
                 Down, Moved, StartIn = true, false, Input.Position
                 StartPos = Float and Float.Position or nil
                 if Float then
@@ -13727,6 +13892,7 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
                 Conn = Input.Changed:Connect(function()
                     if Input.UserInputState ~= Enum.UserInputState.End then return end
                     Conn:Disconnect()                       -- chỉ chạy 1 lần cho lần bấm này (trước đây bị dồn lại nhiều lần)
+                    Library:GestureEnd(Input)
                     Library:SetDropHint(false)
                     if not Down then return end             -- lần bấm này đã bị huỷ (có cửa sổ khác nằm trên)
                     Down = false
@@ -13750,11 +13916,13 @@ if Group:FindFirstChild('GroupBgStroke') then Group.GroupBgStroke.Enabled = fals
             UserInputService.InputChanged:Connect(function(Input)
                 if Input.UserInputType ~= Enum.UserInputType.MouseMovement
                 and Input.UserInputType ~= Enum.UserInputType.Touch then return end
+                if not Library:GestureOwns(Input) then return end
 if Resizing and Float then
     local D = Input.Position - RS0
     local VW0 = math.max(FW * RZ0, 1)
-    Zoom = math.clamp(RZ0 * (VW0 + D.X) / VW0, 0.5, 1.5)    -- ngang: đổi bề rộng
-    local VH = math.clamp(RH0 * RZ0 + D.Y, 100, 800)        -- dọc: chiều cao thật trên màn hình
+    local Scr = Container.AbsoluteSize
+    Zoom = math.clamp(RZ0 * (VW0 + D.X) / VW0, 0.5, math.max(0.5, math.min(1.5, (Scr.X * 2 / 3) / math.max(FW, 1))))
+    local VH = math.clamp(RH0 * RZ0 + D.Y, 100, math.max(100, math.min(800, Scr.Y * 2 / 3)))
     FH = VH / Zoom                                          -- bù scale để kéo ngang không đổi chiều cao
     Float.Size = UDim2.fromOffset(FW, FH)
     ApplyZoom()
@@ -13783,7 +13951,38 @@ end
 
 
 
-     
+            -- lưu / nạp trạng thái group (nổi, vị trí, size, zoom, đóng/mở) trong config
+            Library:RegisterLayout('Group:' .. tostring(TabName) .. '/' .. tostring(GroupName), function()
+                local T = { Collapsed = Group:GetAttribute('Collapsed') == true }
+                if Float then
+                    T.Float = true
+                    T.X, T.Y = Float.Position.X.Offset, Float.Position.Y.Offset
+                    T.W, T.H, T.Z = FW, FH, Zoom
+                end
+                return T
+            end, function(T)
+                if T.Float then
+                    if not Float then Undock() end
+                    if Float then
+                        FW = tonumber(T.W) or FW
+                        FH = tonumber(T.H) or FH
+                        Zoom = math.clamp(tonumber(T.Z) or Zoom, 0.5, 1.5)
+                        local Scr0 = Container.AbsoluteSize
+                        Zoom = math.min(Zoom, math.max(0.5, (Scr0.X * 2 / 3) / math.max(FW, 1)))
+                        FH = math.min(FH, math.max(100, Scr0.Y * 2 / 3 / Zoom))                        
+                        local Vp = Container.AbsoluteSize
+                        local X = math.clamp(tonumber(T.X) or 0, 0, math.max(0, Vp.X - 80))
+                        local Y = math.clamp(tonumber(T.Y) or 0, 0, math.max(0, Vp.Y - 60))
+                        Float.Position = UDim2.fromOffset(X, Y)
+                        Float.Size = UDim2.fromOffset(FW, FH)
+                        ApplyZoom()
+                    end
+                elseif Float then
+                    Dock()
+                end
+                Group:SetAttribute('Collapsed', T.Collapsed == true)
+                if Float and T.Collapsed == true then Float.Size = UDim2.fromOffset(FW, 56) end
+            end)
 
 
             local GroupFunctions = {}
