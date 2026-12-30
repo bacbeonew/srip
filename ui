@@ -1875,7 +1875,8 @@ local function ApplyThemeData(Data)
         local F = Data.Bg.File
         if type(F) == 'table' and F.Kind and F.Name then
             local Path = 'BB/background/' .. (F.Kind == 'anivid' and 'anivid/' or 'img/') .. F.Name
-            if isfile(Path) then
+            --if isfile(Path) then
+            if isfile(Path) or (F.Name:sub(-1) == '/' and isfile(Path .. 'meta.json')) then
                 local Ok, Res = Library:SetFileBackground(F.Kind, F.Name)
                 if not Ok then Library:CreateBadNotification('Theme', 'Nền: ' .. tostring(Res), 6) end
             elseif F.Url and F.Url ~= '' then          -- máy thiếu file: tải lại từ link
@@ -5548,13 +5549,32 @@ function Library:LockScroll(On)
         table.clear(ScrollSaved)
     end
 end
+-- function Library:GestureBegin(Input)
+--     local O = GestureOwner
+--     if O and O ~= Input and O.UserInputState ~= Enum.UserInputState.End then return false end
+--     GestureOwner = Input
+--     Library:LockScroll(true)
+--     return true
+-- end
 function Library:GestureBegin(Input)
+    -- ngón lia từ chỗ khác vào có state = Change => bỏ qua
+    if Input.UserInputState ~= Enum.UserInputState.Begin then return false end
     local O = GestureOwner
-    if O and O ~= Input and O.UserInputState ~= Enum.UserInputState.End then return false end
+    if O and O.UserInputState ~= Enum.UserInputState.End then return false end   -- đã có chức năng nhận rồi
     GestureOwner = Input
     Library:LockScroll(true)
     return true
 end
+
+function Library:IsMoving()
+    local C = Players.LocalPlayer.Character
+    local H = C and C:FindFirstChildOfClass('Humanoid')
+    return H ~= nil and H.MoveDirection.Magnitude > 0.05
+end
+
+UserInputService.InputEnded:Connect(function(I)     -- chốt an toàn: nhả tay là giải phóng
+    task.defer(function() Library:GestureEnd(I) end)
+end)
 function Library:GestureOwns(Input)           -- Input này (di chuyển / nhả) có thuộc cú nắm đang giữ không
     local O = GestureOwner
     if not O then return false end
@@ -6297,9 +6317,37 @@ local function BuildKbPanel()
 
         local Mode, P0, W0, S0, H0
         local function IsClick(I) return I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch end
+        -- local function Bind(Btn, M)
+        --     Btn.InputBegan:Connect(function(I)
+        --         if not IsClick(I) then return end
+        --         if not Library:GestureBegin(I) then return end
+        --         Mode, P0, W0, S0 = M, I.Position, KbW, KbBase
+        --         H0 = KbFixedH or (KbBody.AbsoluteSize.Y / math.max(KbBase, 0.1))
+        --         Library:LockGameInput(true)
+        --     end)
+        -- end
+        -- Bind(WBar, 'width') Bind(HBar, 'height') Bind(Grip, 'scale')
+        -- UserInputService.InputEnded:Connect(function(I)
+        --     if IsClick(I) and Mode then Mode = nil Library.ClickLockUntil = os.clock() + 0.3 Library:LockGameInput(false) end
+        -- end)
+        -- UserInputService.InputChanged:Connect(function(I)
+        --     if not Mode then return end
+        --     if I.UserInputType ~= Enum.UserInputType.MouseMovement and I.UserInputType ~= Enum.UserInputType.Touch then return end
+        --     local D = I.Position - P0
+        --     local S = math.max(KbBase, 0.1)
+        --     if Mode == 'width' then
+        --         KbW = math.clamp(W0 + D.X / S, 160, 520)
+        --     elseif Mode == 'height' then
+        --         KbFixedH = math.clamp(H0 + D.Y / S, 60, 800)
+        --     else
+        --         local VW = math.max(W0 * S0, 1)
+        --         KbBase = math.clamp(S0 * (VW + D.X) / VW, 0.5, 2.2)
+        --     end
+        --     Apply()
+        -- end)
         local function Bind(Btn, M)
             Btn.InputBegan:Connect(function(I)
-                if not IsClick(I) then return end
+                if not IsClick(I) or Library:IsMoving() then return end
                 if not Library:GestureBegin(I) then return end
                 Mode, P0, W0, S0 = M, I.Position, KbW, KbBase
                 H0 = KbFixedH or (KbBody.AbsoluteSize.Y / math.max(KbBase, 0.1))
@@ -6308,10 +6356,15 @@ local function BuildKbPanel()
         end
         Bind(WBar, 'width') Bind(HBar, 'height') Bind(Grip, 'scale')
         UserInputService.InputEnded:Connect(function(I)
-            if IsClick(I) and Mode then Mode = nil Library.ClickLockUntil = os.clock() + 0.3 Library:LockGameInput(false) end
+            if IsClick(I) and Mode and Library:GestureOwns(I) then
+                Mode = nil
+                Library:GestureEnd(I)
+                Library.ClickLockUntil = os.clock() + 0.3
+                Library:LockGameInput(false)
+            end
         end)
         UserInputService.InputChanged:Connect(function(I)
-            if not Mode then return end
+            if not Mode or not Library:GestureOwns(I) then return end
             if I.UserInputType ~= Enum.UserInputType.MouseMovement and I.UserInputType ~= Enum.UserInputType.Touch then return end
             local D = I.Position - P0
             local S = math.max(KbBase, 0.1)
@@ -6324,7 +6377,7 @@ local function BuildKbPanel()
                 KbBase = math.clamp(S0 * (VW + D.X) / VW, 0.5, 2.2)
             end
             Apply()
-        end)
+        end)        
         Apply()
     end
     -- thu nhỏ / mở rộng
@@ -6363,6 +6416,13 @@ local function BuildKbPanel()
     Header.InputBegan:Connect(function(Input)
         if Input.UserInputType == Enum.UserInputType.MouseButton1
         or Input.UserInputType == Enum.UserInputType.Touch then
+            -- if not Library:GestureBegin(Input) then return end
+            if Library:IsMoving() then return end
+            local P = Library:TrackPointer(Input)()
+            for _, H in ipairs(Header.UIResizeKbHolder:GetChildren()) do
+                local A, S = H.AbsolutePosition, H.AbsoluteSize
+                if H.Visible and P.X >= A.X and P.X <= A.X + S.X and P.Y >= A.Y and P.Y <= A.Y + S.Y then return end
+            end
             if not Library:GestureBegin(Input) then return end
             Dragging = true
             Library:LockGameInput(true)
