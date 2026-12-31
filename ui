@@ -339,6 +339,21 @@ function Utility:RgbText(C)
     return math.floor(C.R * 255 + 0.5) .. ', ' .. math.floor(C.G * 255 + 0.5) .. ', ' .. math.floor(C.B * 255 + 0.5)
 end
 
+-- ===== rainbow text: cả dòng đổi màu từ từ (không phải từng chữ) =====
+local RainbowList = setmetatable({}, { __mode = 'k' })
+local RainbowConn
+local function EnsureRainbow()
+    if RainbowConn then return end
+    RainbowConn = RunService.Heartbeat:Connect(function()
+        local Col = Color3.fromHSV((os.clock() * 0.15) % 1, 1, 1)
+        for Lbl in pairs(RainbowList) do
+            if Lbl.Parent then Lbl.TextColor3 = Col else RainbowList[Lbl] = nil end
+        end
+    end)
+end
+function Utility:MakeRainbow(Label) RainbowList[Label] = true EnsureRainbow() end
+function Utility:StopRainbow(Label) RainbowList[Label] = nil end
+
 -- tên của 1 lần nhấn: phím -> "E", "F"...; chuột -> "MB1" / "MB2" / "MB3"; không nhận ra -> nil
 function Utility:InputName(Input)
     local T = Input.UserInputType
@@ -8645,8 +8660,9 @@ end
 
             local Elements = {}
             
-            function Elements:CreateLabel(LabelText)
+            function Elements:CreateLabel(LabelText, Opts)
                 local LabelText = LabelText or 'Label'
+                local Opts = type(Opts) == 'table' and Opts or {}
                 local LabelFunctions = {}
 
                 Utility:Create('Frame', {
@@ -8690,6 +8706,10 @@ end
 
                 UpdateSectionSize()
 
+                local LabelObj = Section[LabelText..'LabelHolder'][LabelText..'Label']
+                if Opts.Color then LabelObj.TextColor3 = Opts.Color
+                elseif Opts.Rainbow then Utility:MakeRainbow(LabelObj) end
+
                 if not ImprovePerformance then
                     task.spawn(function()
                         while task.wait() do
@@ -8698,7 +8718,9 @@ end
                                     Utility:Tween(Section[LabelText..'LabelHolder'], {BackgroundColor3 = Theme.OtherElementColor}, 0.25)
                                     Utility:Tween(Section[LabelText..'LabelHolder'][LabelText..'LabelStroke'], {Color = Theme.UIStrokeColor}, 0.25)
                                     Utility:Tween(Section[LabelText..'LabelHolder'][LabelText..'Label'], {BackgroundColor3 = Theme.OtherElementColor}, 0.25)
-                                    Utility:Tween(Section[LabelText..'LabelHolder'][LabelText..'Label'], {TextColor3 = Theme.PrimaryTextColor}, 0.25)
+                                    if not (Opts.Color or Opts.Rainbow) then
+                                        Utility:Tween(Section[LabelText..'LabelHolder'][LabelText..'Label'], {TextColor3 = Theme.PrimaryTextColor}, 0.25)
+                                    end
                                 else
                                     break
                                 end
@@ -8707,21 +8729,30 @@ end
                     end)
                 end
 
-                -- function LabelFunctions:UpdateLabel(NewText)
-                --     Section[LabelText..'LabelHolder'][LabelText..'Label'].Text = NewText
-                -- end
                 function LabelFunctions:UpdateLabel(NewText)
                     local Holder = Section:FindFirstChild(LabelText .. 'LabelHolder')
                     local Lab = Holder and Holder:FindFirstChild(LabelText .. 'Label')
                     if Lab then Lab.Text = NewText end
                 end
 
+                function LabelFunctions:SetColor(Color)
+                    Utility:StopRainbow(LabelObj)
+                    Opts.Color, Opts.Rainbow = Color, nil
+                    LabelObj.TextColor3 = Color
+                end
+
+                function LabelFunctions:SetRainbow(On)
+                    if On then Opts.Color = nil Opts.Rainbow = true Utility:MakeRainbow(LabelObj)
+                    else Opts.Rainbow = nil Utility:StopRainbow(LabelObj) end
+                end
+
                 return LabelFunctions
             end
 
-            function Elements:CreateParagraph(Title, Paragraph)
+            function Elements:CreateParagraph(Title, Paragraph, Opts)
                 local Title = Title or 'Title'
                 local Paragraph = Paragraph or 'Text'
+                local Opts = type(Opts) == 'table' and Opts or {}
                 local ParagraphFunctions = {}
 
                 Utility:Create('Frame', {
@@ -8798,6 +8829,11 @@ end
 
                 UpdateSectionSize()
 
+                if Opts.TitleColor then ParagraphTitle.TextColor3 = Opts.TitleColor
+                elseif Opts.TitleRainbow then Utility:MakeRainbow(ParagraphTitle) end
+                if Opts.Color then ParagraphContent.TextColor3 = Opts.Color
+                elseif Opts.Rainbow then Utility:MakeRainbow(ParagraphContent) end
+
                 if not ImprovePerformance then
                     task.spawn(function()
                         while task.wait() do
@@ -8806,9 +8842,13 @@ end
                                     Utility:Tween(ParagraphHolder, {BackgroundColor3 = Theme.PrimaryElementColor}, 0.25)
                                     Utility:Tween(ParagraphHolder[Title..'ParagraphStroke'], {Color = Theme.UIStrokeColor}, 0.25)
                                     Utility:Tween(ParagraphTitle, {BackgroundColor3 = Theme.PrimaryElementColor}, 0.25)
-                                    Utility:Tween(ParagraphTitle, {TextColor3 = Theme.PrimaryTextColor}, 0.25)
+                                    if not (Opts.TitleColor or Opts.TitleRainbow) then
+                                        Utility:Tween(ParagraphTitle, {TextColor3 = Theme.PrimaryTextColor}, 0.25)
+                                    end
                                     Utility:Tween(ParagraphContent, {BackgroundColor3 = Theme.PrimaryElementColor}, 0.25)
-                                    Utility:Tween(ParagraphContent, {TextColor3 = Theme.SecondaryTextColor}, 0.25)
+                                    if not (Opts.Color or Opts.Rainbow) then
+                                        Utility:Tween(ParagraphContent, {TextColor3 = Theme.SecondaryTextColor}, 0.25)
+                                    end
                                 else
                                     break
                                 end
@@ -8847,6 +8887,15 @@ function ParagraphFunctions:UpdateParagraph(NewTitle, NewParagraph)
     local TextSizeNew = TextService:GetTextSize(NewParagraph, 14, Enum.Font.Gotham, Vector2.new(410, math.huge))
     ParagraphHolder.Size = UDim2.new(0, 410, 0, TextSizeNew.Y + 25)
     ParagraphContent.Size = UDim2.new(0, 410, 0, TextSizeNew.Y)
+end
+
+function ParagraphFunctions:SetColor(Color)
+    Utility:StopRainbow(ParagraphContent)
+    ParagraphContent.TextColor3 = Color
+end
+
+function ParagraphFunctions:SetRainbow(On)
+    if On then Utility:MakeRainbow(ParagraphContent) else Utility:StopRainbow(ParagraphContent) end
 end
 
                 
@@ -11691,16 +11740,18 @@ end
                 return ColorpickerFunctions
             end
 
-            function Elements:CreateImage(Name, URL, ImageSize)
+            function Elements:CreateImage(Name, URL, ImageSize, OpenByDefault, Shape)
                 local Name = Name or 'Image'
                 local URL = URL or 'rbxassetid://10579405264'
                 local ImageSize = ImageSize or UDim2.new(0, 100, 0, 100)
+                if Shape == 'Square' then
+                    local Side = math.max(ImageSize.X.Offset, ImageSize.Y.Offset)
+                    ImageSize = UDim2.new(0, Side, 0, Side)
+                end
                 local ImageFunctions = {}
                 local Debounce = false
                 local DebounceAmount = 0.25
                 local Opened = false
-                local Debounce2 = false
-                local Debounce2Amount = 0.5
                 local Hovering = false
 
                 Utility:Create('Frame', {
@@ -11854,59 +11905,56 @@ end
 
                 UpdateImageCanvas()
 
-                Button.MouseButton1Click:Connect(function()
-                    if not Debounce then
-                        if Opened then
-                            Opened = false
-                            Utility:Tween(ImageFiller, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
-                            Utility:Tween(ImageDropdown, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
-                            Utility:Tween(ImageIcon, {ImageColor3 = Theme.SecondaryTextColor}, 0.25)
-                           -- Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize - UDim2.new(0, 400, 0, ImageSize.Y.Offset + 10)}, 0.25)
-                          --  Utility:Tween(Section, {Size = Section.Size - UDim2.new(0, 400, 0, ImageSize.Y.Offset + 10)}, 0.25)
-                            Utility:Tween(Image, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
-                            UpdateImageCanvas()
-                            UpdateSectionSize()
-                            Debounce = true
-                            task.wait(DebounceAmount)
-                            Debounce = false
-                            ImageDropdown.Visible = false
-                            ImageFiller.Visible = false
-                        else
-                            Opened = true
-                            ImageFiller.Visible = true
-                            ImageDropdown.Visible = true
-                            Utility:Tween(ImageDropdown, {Size = UDim2.new(0, 410, 0, ImageSize.Y.Offset + 10)}, 0.25)
-                            Utility:Tween(ImageFiller, {Size = UDim2.new(0, 410, 0, ImageSize.Y.Offset + 10 - 6)}, 0.25)
-                           -- Utility:Tween(Tab, {CanvasSize = Tab.CanvasSize + UDim2.new(0, 0, 0, ImageSize.Y.Offset + 10)}, 0.25)
-                           -- Utility:Tween(Section, {Size = Section.Size + UDim2.new(0, 0, 0, ImageSize.Y.Offset + 10)}, 0.25)
-                            Utility:Tween(Image, {Size = ImageSize}, 0.25)
-                            UpdateImageCanvas()
-                            UpdateSectionSize()
-                            Utility:Tween(ImageIcon, {ImageColor3 = Theme.PrimaryTextColor}, 0.25)
-                            Debounce = true
-                            task.wait(DebounceAmount)
-                            Debounce = false
-                        end
-                    end
-                end)
-
-                Image.InputBegan:Connect(function(Input)
-                    if not Debounce2 then
-                        task.spawn(function()
-                            Debounce2 = true
-                            task.wait(Debounce2Amount)
-                            Debounce2 = false
-                        end)
+                local function ToggleImage()
+                    if Debounce then return end
+                    if Opened then
+                        Opened = false
+                        Utility:Tween(ImageFiller, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
+                        Utility:Tween(ImageDropdown, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
+                        Utility:Tween(ImageIcon, {ImageColor3 = Theme.SecondaryTextColor}, 0.25)
+                        Utility:Tween(Image, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
                         UpdateImageCanvas()
-                        if Input.UserInputType == Enum.UserInputType.MouseButton1 then
-                            Utility:Tween(Image, {Size = UDim2.new(0, Image.Size.X.Offset * 2, 0, Image.Size.Y.Offset * 2)}, 0.25)
-                            UpdateImageCanvas()
-                        elseif Input.UserInputType == Enum.UserInputType.MouseButton2 and Image.Size ~= ImageSize then
-                            Utility:Tween(Image, {Size = UDim2.new(0, Image.Size.X.Offset / 2, 0, Image.Size.Y.Offset / 2)}, 0.25)
-                            UpdateImageCanvas()
-                        end
+                        UpdateSectionSize()
+                        Debounce = true
+                        task.wait(DebounceAmount)
+                        Debounce = false
+                        ImageDropdown.Visible = false
+                        ImageFiller.Visible = false
+                    else
+                        Opened = true
+                        ImageFiller.Visible = true
+                        ImageDropdown.Visible = true
+                        Utility:Tween(ImageDropdown, {Size = UDim2.new(0, 410, 0, ImageSize.Y.Offset + 10)}, 0.25)
+                        Utility:Tween(ImageFiller, {Size = UDim2.new(0, 410, 0, ImageSize.Y.Offset + 10 - 6)}, 0.25)
+                        Utility:Tween(Image, {Size = ImageSize}, 0.25)
+                        UpdateImageCanvas()
+                        UpdateSectionSize()
+                        Utility:Tween(ImageIcon, {ImageColor3 = Theme.PrimaryTextColor}, 0.25)
+                        Debounce = true
+                        task.wait(DebounceAmount)
+                        Debounce = false
                     end
-                end)
+                end
+                Button.MouseButton1Click:Connect(ToggleImage)
+                if OpenByDefault then task.spawn(ToggleImage) end
+
+                -- Image.InputBegan:Connect(function(Input)
+                --     if not Debounce2 then
+                --         task.spawn(function()
+                --             Debounce2 = true
+                --             task.wait(Debounce2Amount)
+                --             Debounce2 = false
+                --         end)
+                --         UpdateImageCanvas()
+                --         if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+                --             Utility:Tween(Image, {Size = UDim2.new(0, Image.Size.X.Offset * 2, 0, Image.Size.Y.Offset * 2)}, 0.25)
+                --             UpdateImageCanvas()
+                --         elseif Input.UserInputType == Enum.UserInputType.MouseButton2 and Image.Size ~= ImageSize then
+                --             Utility:Tween(Image, {Size = UDim2.new(0, Image.Size.X.Offset / 2, 0, Image.Size.Y.Offset / 2)}, 0.25)
+                --             UpdateImageCanvas()
+                --         end
+                --     end
+                -- end)
 
                 Image.Changed:Connect(function(Property)
                     if Property == 'Size' then
@@ -13280,8 +13328,17 @@ GroupRow = Utility:Create('Frame', {
                         Utility:Create('UIPadding', { Name = 'WideSearchPadding', PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) })
                     })
                 }),
+                Utility:Create('TextLabel', {
+                    Name = 'WideSelected', LayoutOrder = 3, BackgroundTransparency = 1,
+                    Size = UDim2.new(0, InnerW, 0, 16), AutomaticSize = Enum.AutomaticSize.Y,
+                    Font = Enum.Font.Gotham, TextSize = 13, TextWrapped = true, TextScaled = true,
+                    Text = 'Đang chọn: None', TextColor3 = Theme.SecondaryTextColor,
+                    TextXAlignment = Enum.TextXAlignment.Left
+                }, {
+                    Utility:Create('UITextSizeConstraint', { Name = 'WideSelectedFit', MaxTextSize = 13, MinTextSize = 8 })
+                }),
                 Utility:Create('ScrollingFrame', {
-                    Name = 'WideList', LayoutOrder = 3, BackgroundTransparency = 1, BorderSizePixel = 0,
+                    Name = 'WideList', LayoutOrder = 4, BackgroundTransparency = 1, BorderSizePixel = 0,
                     Size = UDim2.new(0, InnerW, 0, ListH),
                     CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y,
                     ScrollBarThickness = 3, ScrollBarImageColor3 = Theme.ScrollBarColor, Active = true
@@ -13289,7 +13346,7 @@ GroupRow = Utility:Create('Frame', {
                     Utility:Create('UIListLayout', { Name = 'WideListLayout', SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 3) })
                 }),
                 Utility:Create('TextLabel', {
-                    Name = 'WideStatus', LayoutOrder = 4, BackgroundTransparency = 1,
+                    Name = 'WideStatus', LayoutOrder = 5, BackgroundTransparency = 1,
                     Size = UDim2.new(0, InnerW, 0, 16), Font = Enum.Font.Gotham, TextSize = 12,
                     Text = '', TextColor3 = Theme.SecondaryTextColor, TextXAlignment = Enum.TextXAlignment.Left
                 })
@@ -13306,6 +13363,7 @@ GroupRow = Utility:Create('Frame', {
             local Box = Group.WideSearchHolder[GroupName..'SearchTextbox']
             local List = Group.WideList
             local Status = Group.WideStatus
+            local Selected = Group.WideSelected
             if Embedded then Bar.Visible = false end      -- trong group đã có tiêu đề riêng
             local Items, Rows, Query, Picker, Shown = {}, {}, '', nil, nil
 
@@ -13395,6 +13453,7 @@ GroupRow = Utility:Create('Frame', {
                         Box.BackgroundColor3 = InputBgColor or Theme.SecondaryElementColor
                         Box.TextColor3 = Theme.PrimaryTextColor
                         List.ScrollBarImageColor3 = Theme.ScrollBarColor
+                        Selected.TextColor3 = Theme.SecondaryTextColor
                     end)
                     task.wait(0.5)
                 end
@@ -13413,7 +13472,15 @@ GroupRow = Utility:Create('Frame', {
                 end
                 Render()
             end
-            function WG:SetPicker(Fn) Picker = Fn end
+            function WG:SetPicker(Fn)
+                Picker = function(v, it)
+                    if Selected then
+                        Selected.Text = 'Đang chọn: ' .. ((it and it.Text) or tostring(v))
+                    end
+                    if Fn then Fn(v, it) end
+                end
+            end
+            function WG:SetSelectedText(t) Selected.Text = 'Đang chọn: ' .. tostring(t) end
             function WG:SetStatus(Text) Status.Text = Text or '' end
             function WG:GetQuery() return Query end
             function WG:SetQuery(Text) Box.Text = Text or '' end
