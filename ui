@@ -339,20 +339,65 @@ function Utility:RgbText(C)
     return math.floor(C.R * 255 + 0.5) .. ', ' .. math.floor(C.G * 255 + 0.5) .. ', ' .. math.floor(C.B * 255 + 0.5)
 end
 
--- ===== rainbow text: cả dòng đổi màu từ từ (không phải từng chữ) =====
+-- MỚI
+-- ===== rainbow text: gradient 7 màu chạy ngang qua chữ, có thể kèm viền neon sáng =====
 local RainbowList = setmetatable({}, { __mode = 'k' })
 local RainbowConn
+local function HueSeq()
+    local Seq = {}
+    for i = 0, 6 do
+        Seq[#Seq + 1] = ColorSequenceKeypoint.new(i / 6, Color3.fromHSV(i / 6, 1, 1))
+    end
+    return ColorSequence.new(Seq)
+end
 local function EnsureRainbow()
     if RainbowConn then return end
     RainbowConn = RunService.Heartbeat:Connect(function()
-        local Col = Color3.fromHSV((os.clock() * 0.15) % 1, 1, 1)
-        for Lbl in pairs(RainbowList) do
-            if Lbl.Parent then Lbl.TextColor3 = Col else RainbowList[Lbl] = nil end
+        local Off = (os.clock() * 0.12) % 1
+        for Lbl, D in pairs(RainbowList) do
+            if Lbl.Parent then
+                D.Grad.Offset = Vector2.new(Off, 0)
+                if D.Stroke then
+                    local G2 = D.Stroke:FindFirstChild('BBHRainbowGrad2')
+                    if G2 then G2.Offset = Vector2.new(Off, 0) end
+                end
+            else
+                RainbowList[Lbl] = nil
+            end
         end
     end)
 end
-function Utility:MakeRainbow(Label) RainbowList[Label] = true EnsureRainbow() end
-function Utility:StopRainbow(Label) RainbowList[Label] = nil end
+
+-- Neon = true: thêm viền sáng (UIStroke) cũng chạy gradient theo, giống hiệu ứng neon trong ảnh
+function Utility:MakeRainbow(Label, Neon)
+    Label.TextColor3 = Color3.new(1, 1, 1)
+    Label.TextStrokeTransparency = 1
+    local Grad = Label:FindFirstChild('BBHRainbowGrad')
+    if not Grad then
+        Grad = Utility:Create('UIGradient', { Name = 'BBHRainbowGrad', Parent = Label, Color = HueSeq() })
+    end
+    local Stroke
+    if Neon then
+        Stroke = Label:FindFirstChild('BBHRainbowStroke')
+            or Utility:Create('UIStroke', {
+                Name = 'BBHRainbowStroke', Parent = Label,
+                Thickness = 1.25, Transparency = 0.1,
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+            })
+        if not Stroke:FindFirstChild('BBHRainbowGrad2') then
+            Utility:Create('UIGradient', { Name = 'BBHRainbowGrad2', Parent = Stroke, Color = HueSeq() })
+        end
+    end
+    RainbowList[Label] = { Grad = Grad, Stroke = Stroke }
+    EnsureRainbow()
+end
+
+function Utility:StopRainbow(Label)
+    RainbowList[Label] = nil
+    local G = Label:FindFirstChild('BBHRainbowGrad') if G then G:Destroy() end
+    local S = Label:FindFirstChild('BBHRainbowStroke') if S then S:Destroy() end
+    Label.TextStrokeTransparency = 1
+end
 
 -- tên của 1 lần nhấn: phím -> "E", "F"...; chuột -> "MB1" / "MB2" / "MB3"; không nhận ra -> nil
 function Utility:InputName(Input)
@@ -4364,10 +4409,10 @@ function Library:CreateWindow(HubName, GameName, IntroText, IntroIcon, ImprovePe
         if G.Name == UIName then G:Destroy() end
     end
 
-
+-- MỚI
     local Container = Utility:Create('ScreenGui', {
-        Name = UIName
-  
+        Name = UIName,
+        DisplayOrder = 5000
     }, {
         Utility:Create('Frame', {
             Name = 'Main',
@@ -4953,15 +4998,50 @@ local MinimizeButton = Utility:Create('TextButton', {
     local GameNameObj = Container.Main.Sidebar.GameNameText
     local TabButtonHolder = Container.Main.Sidebar.TabButtonHolder
     local TabButtonHolderListLayout = TabButtonHolder['TabButtonHolderListLayout']
+-- MỚI
     local PromptHolder = Container.Main.PromptHolder
 
-    -- chặn click xuống UI bên dưới khi đang có prompt
+    -- PromptHolder chỉ che được bên trong Main. Aim/Build/Ride/Keybind nổi... nằm ở Gui khác
+    -- (hoặc ngoài khung Main) nên phải chặn bằng 1 lớp phủ toàn màn hình riêng, đặt DisplayOrder
+    -- thấp hơn Container (để nút Yes/No của prompt vẫn bấm được) nhưng cao hơn mọi Gui phụ khác.
+    local ModalGui = Utility:Create('ScreenGui', {
+        Name = 'BBH | Modal',
+        DisplayOrder = 4000,
+        IgnoreGuiInset = true,
+        ResetOnSpawn = false
+    }, {
+        Utility:Create('TextButton', {
+            Name = 'ModalBlock',
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Size = UDim2.new(1, 0, 1, 0),
+            Text = '',
+            AutoButtonColor = false,
+            Active = true,
+            Visible = false,
+            ZIndex = 1
+        })
+    })
+    do
+        local ok = pcall(function() ModalGui.Parent = (gethui and gethui()) or CoreGui end)
+        if not ok or not ModalGui.Parent then ModalGui.Parent = Container end
+    end
+    local ModalBlock = ModalGui.ModalBlock
+    do
+        local PrevDestroyModal = Library.DestroyUI
+        function Library:DestroyUI()
+            pcall(function() ModalGui:Destroy() end)
+            PrevDestroyModal(self)
+        end
+    end
+
     local function SyncPromptBlock()
         local Has = false
         for _, C in ipairs(PromptHolder:GetChildren()) do
             if C:IsA('Frame') then Has = true break end
         end
         PromptHolder.Active = Has
+        ModalBlock.Visible = Has
     end
     PromptHolder.ChildAdded:Connect(SyncPromptBlock)
     PromptHolder.ChildRemoved:Connect(SyncPromptBlock)
@@ -8706,9 +8786,19 @@ end
 
                 UpdateSectionSize()
 
+-- MỚI
                 local LabelObj = Section[LabelText..'LabelHolder'][LabelText..'Label']
-                if Opts.Color then LabelObj.TextColor3 = Opts.Color
-                elseif Opts.Rainbow then Utility:MakeRainbow(LabelObj) end
+                if Opts.Color then
+                    LabelObj.TextColor3 = Opts.Color
+                    if Opts.Neon then
+                        Utility:Create('UIStroke', {
+                            Name = 'BBHNeonStroke', Parent = LabelObj,
+                            Color = Opts.Color, Thickness = 1.25, Transparency = 0.1
+                        })
+                    end
+                elseif Opts.Rainbow then
+                    Utility:MakeRainbow(LabelObj, Opts.Neon)
+                end
 
                 if not ImprovePerformance then
                     task.spawn(function()
@@ -8735,18 +8825,109 @@ end
                     if Lab then Lab.Text = NewText end
                 end
 
-                function LabelFunctions:SetColor(Color)
+-- MỚI
+                function LabelFunctions:SetColor(Color, Neon)
                     Utility:StopRainbow(LabelObj)
-                    Opts.Color, Opts.Rainbow = Color, nil
+                    local Old = LabelObj:FindFirstChild('BBHNeonStroke')
+                    if Old then Old:Destroy() end
+                    Opts.Color, Opts.Rainbow, Opts.Neon = Color, nil, Neon
                     LabelObj.TextColor3 = Color
+                    if Neon then
+                        Utility:Create('UIStroke', {
+                            Name = 'BBHNeonStroke', Parent = LabelObj,
+                            Color = Color, Thickness = 1.25, Transparency = 0.1
+                        })
+                    end
                 end
 
-                function LabelFunctions:SetRainbow(On)
-                    if On then Opts.Color = nil Opts.Rainbow = true Utility:MakeRainbow(LabelObj)
+                function LabelFunctions:SetRainbow(On, Neon)
+                    if On then Opts.Color = nil Opts.Rainbow = true Opts.Neon = Neon Utility:MakeRainbow(LabelObj, Neon)
                     else Opts.Rainbow = nil Utility:StopRainbow(LabelObj) end
                 end
 
                 return LabelFunctions
+            end
+
+            -- ===== LABEL 2 ĐOẠN: phần đầu màu thường + phần sau màu/rainbow riêng (vd "Owner: " + tên) =====
+            function Elements:CreateSplitLabel(PrefixText, NameText, Opts)
+                local PrefixText = PrefixText or ''
+                local NameText = NameText or ''
+                local Opts = type(Opts) == 'table' and Opts or {}
+                local Key = PrefixText..NameText..tostring(math.random(1, 1e9))
+                local SplitFunctions = {}
+
+                Utility:Create('Frame', {
+                    Name = Key..'SplitHolder',
+                    Parent = Section,
+                    BackgroundColor3 = Theme.OtherElementColor,
+                    Size = UDim2.new(0, 410, 0, 30)
+                }, {
+                    Utility:Create('UICorner', { CornerRadius = UDim.new(0, 5), Name = 'SplitCorner' }),
+                    Utility:Create('UIStroke', {
+                        Name = 'SplitStroke', ApplyStrokeMode = 'Contextual',
+                        Color = Theme.UIStrokeColor, LineJoinMode = 'Round', Thickness = 1
+                    }),
+                    Utility:Create('TextLabel', {
+                        Name = 'SplitPrefix', BackgroundTransparency = 1,
+                        Position = UDim2.new(0, 7, 0, 0), Size = UDim2.new(0, 0, 0, 30),
+                        AutomaticSize = Enum.AutomaticSize.X,
+                        Font = Enum.Font.Gotham, Text = PrefixText,
+                        TextColor3 = Theme.PrimaryTextColor, TextSize = 16,
+                        TextXAlignment = Enum.TextXAlignment.Left
+                    }),
+                    Utility:Create('TextLabel', {
+                        Name = 'SplitName', BackgroundTransparency = 1,
+                        Position = UDim2.new(0, 7, 0, 0), Size = UDim2.new(0, 0, 0, 30),
+                        AutomaticSize = Enum.AutomaticSize.X,
+                        Font = Enum.Font.Gotham, Text = NameText,
+                        TextColor3 = Color3.new(1, 1, 1), TextSize = 16,
+                        TextXAlignment = Enum.TextXAlignment.Left
+                    })
+                })
+
+                UpdateSectionSize()
+
+                local Holder = Section[Key..'SplitHolder']
+                local Prefix = Holder.SplitPrefix
+                local NameLbl = Holder.SplitName
+
+                local function Reflow()
+                    NameLbl.Position = UDim2.new(0, 7 + Prefix.AbsoluteSize.X, 0, 0)
+                end
+                Prefix:GetPropertyChangedSignal('AbsoluteSize'):Connect(Reflow)
+                task.defer(Reflow)
+
+                if Opts.Color then
+                    NameLbl.TextColor3 = Opts.Color
+                    if Opts.Neon then
+                        Utility:Create('UIStroke', {
+                            Name = 'BBHNeonStroke', Parent = NameLbl,
+                            Color = Opts.Color, Thickness = 1.25, Transparency = 0.1
+                        })
+                    end
+                elseif Opts.Rainbow then
+                    Utility:MakeRainbow(NameLbl, Opts.Neon)
+                end
+
+                if not ImprovePerformance then
+                    task.spawn(function()
+                        while task.wait() do
+                            if ChangeTheme then
+                                if not BreakAllLoops then
+                                    Utility:Tween(Holder, {BackgroundColor3 = Theme.OtherElementColor}, 0.25)
+                                    Utility:Tween(Holder.SplitStroke, {Color = Theme.UIStrokeColor}, 0.25)
+                                    Utility:Tween(Prefix, {TextColor3 = Theme.PrimaryTextColor}, 0.25)
+                                else
+                                    break
+                                end
+                            end
+                        end
+                    end)
+                end
+
+                function SplitFunctions:UpdatePrefix(T) Prefix.Text = tostring(T) end
+                function SplitFunctions:UpdateName(T) NameLbl.Text = tostring(T) end
+                return SplitFunctions
             end
 
             function Elements:CreateParagraph(Title, Paragraph, Opts)
