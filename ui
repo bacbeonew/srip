@@ -4514,6 +4514,13 @@ end
             Name = 'PromptHolderCorner'
         })
     })
+task.defer(function()
+    local PH = Container:WaitForChild('Main'):WaitForChild('PromptHolder')
+    local function Upd() task.defer(function() PH.Active = Library.PromptActive and Library.PromptActive() or false end) end
+    PH.ChildAdded:Connect(Upd)
+    PH.ChildRemoved:Connect(Upd)
+end)
+
     Utility:Create('Frame', {
         Name = 'Filler1',
         Position = UDim2.new(0, 170, 0, 0),
@@ -5591,11 +5598,21 @@ UserInputService.InputChanged:Connect(function(Input)
         end
     end
 end)
+local function PromptActive()      -- đang có bảng prompt hiện?
+    local H = Container:FindFirstChild('PromptHolder', true)
+    if not H then return false end
+    for _, C in ipairs(H:GetChildren()) do
+        if C:IsA('GuiObject') then return true end
+    end
+    return false
+end
+Library.PromptActive = PromptActive
 function Library.ClickBlocked()
-    return Dragging or os.clock() < (Library.ClickLockUntil or 0)
+    return PromptActive() or Dragging or os.clock() < (Library.ClickLockUntil or 0)
 end
 local LockState = { On = false, Gen = 0 }
 function Library:LockGameInput(On)
+    if On and not (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) then return end
     On = On and true or false
     if On == LockState.On then return end
     LockState.On = On
@@ -5622,6 +5639,7 @@ function Library:LockGameInput(On)
     end
 end
 function Library:HoldScroll(Obj, On)      -- tắt/bật cuộn của ScrollingFrame chứa Obj khi đang kéo
+    if On and not (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) then return end
     local SF = Obj and Obj:FindFirstAncestorWhichIsA('ScrollingFrame')
     if not SF then return end
     SF.ScrollingEnabled = not On
@@ -5633,6 +5651,7 @@ end
 local GestureOwner
 local ScrollSaved = {}
 function Library:LockScroll(On)
+    if On and not (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) then return end
     if On then
         for _, SF in ipairs(Container:GetDescendants()) do
             if SF:IsA('ScrollingFrame') and SF.ScrollingEnabled then
@@ -5653,10 +5672,12 @@ end
 --     return true
 -- end
 function Library:GestureBegin(Input)
-    -- ngón lia từ chỗ khác vào có state = Change => bỏ qua
+    if Library.PromptActive and Library.PromptActive() then return false end
+    if Input.UserInputType ~= Enum.UserInputType.Touch then return true end   -- chuột: không khóa gì
     if Input.UserInputState ~= Enum.UserInputState.Begin then return false end
     local O = GestureOwner
-    if O and O.UserInputState ~= Enum.UserInputState.End then return false end   -- đã có chức năng nhận rồi
+    if O and O.UserInputState ~= Enum.UserInputState.End then return false end
+    if O then Library:LockScroll(false) end          -- cú nắm cũ đã kết thúc mà chưa dọn
     GestureOwner = Input
     Library:LockScroll(true)
     return true
@@ -5671,15 +5692,12 @@ end
 UserInputService.InputEnded:Connect(function(I)     -- chốt an toàn: nhả tay là giải phóng
     task.defer(function() Library:GestureEnd(I) end)
 end)
-function Library:GestureOwns(Input)           -- Input này (di chuyển / nhả) có thuộc cú nắm đang giữ không
-    local O = GestureOwner
-    if not O then return false end
-    if O.UserInputType == Enum.UserInputType.Touch then return Input == O end
-    return Input == O or Input.UserInputType == Enum.UserInputType.MouseMovement
-        or Input.UserInputType == Enum.UserInputType.MouseButton1
+function Library:GestureOwns(Input)
+    if Input.UserInputType ~= Enum.UserInputType.Touch then return true end   -- chuột luôn thuộc về chức năng đang kéo
+    return GestureOwner ~= nil and Input == GestureOwner
 end
 function Library:GestureEnd(Input)
-    if GestureOwner and Library:GestureOwns(Input) then
+    if GestureOwner and Input == GestureOwner then
         GestureOwner = nil
         Library:LockScroll(false)
     end
@@ -6112,6 +6130,15 @@ local function BuildKbRow(Entry)
             local Dragging, Acc = false, 0
             local SliderIn
             Track.Active = true
+local function StopDrag()
+    if not Dragging then return end
+    local In = SliderIn
+    Dragging = false
+    SliderIn = nil
+    if In then Library:GestureEnd(In) end
+    Library:LockGameInput(false)
+    Library:HoldScroll(Track, false)
+end
             local function FromMouse()
                 local Sz = Track.AbsoluteSize.X
                 if Sz <= 0 then return end
@@ -6130,18 +6157,25 @@ local function BuildKbRow(Entry)
                     FromMouse()
                 end
             end)
-            table.insert(Entry.LinkConns, UserInputService.InputEnded:Connect(function(In)
-                if Dragging and Library:GestureOwns(In) and (In.UserInputType == Enum.UserInputType.MouseButton1 or In.UserInputType == Enum.UserInputType.Touch) then
-                    Dragging = false
-                    SliderIn = nil
-                    Library:GestureEnd(In)                    
-                    Library:LockGameInput(false)
-                    Library:HoldScroll(Track, false)
-                end
-            end))
+table.insert(Entry.LinkConns, UserInputService.InputEnded:Connect(function(In)
+    if not Dragging then return end
+    if In.UserInputType == Enum.UserInputType.MouseButton1
+    or (In.UserInputType == Enum.UserInputType.Touch and In == SliderIn) then
+        StopDrag()
+    end
+end))
+table.insert(Entry.LinkConns, { Disconnect = function() StopDrag() end })   -- dòng bị xóa/dựng lại cũng nhả khóa
             table.insert(Entry.LinkConns, RunService.Heartbeat:Connect(function(Dt)
-                if not Wrap.Visible then return end
-                if Dragging then FromMouse() end
+if Dragging then
+    local Gone = SliderIn and SliderIn.UserInputState == Enum.UserInputState.End
+    if Gone or (SliderIn and SliderIn.UserInputType == Enum.UserInputType.MouseButton1
+        and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)) then
+        StopDrag()
+    else
+        FromMouse()
+    end
+end
+if not Wrap.Visible then return end
                 Acc = Acc + Dt
                 if Acc < 0.05 then return end
                 Acc = 0
@@ -6392,20 +6426,20 @@ local function BuildKbPanel()
             KbPanel.Size = UDim2.new(0, KbW, 0, 0)
             local U = KbPanel:FindFirstChild('KbScale')
             if U then U.Scale = KbBase end
-            if not KbMinimized then
-                Limit.MaxSize = Vector2.new(math.huge, KbFixedH and math.huge or KB_DEF_MAXH)
-                if KbFixedH then
-                    KbBody.AutomaticSize = Enum.AutomaticSize.None
-                    KbBody.Size = UDim2.new(1, 0, 0, KbFixedH)
-                else
-                    KbBody.AutomaticSize = Enum.AutomaticSize.Y
-                    KbBody.Size = UDim2.new(1, 0, 0, 0)
-                end
-            end
+if not KbMinimized then
+    Limit.MaxSize = Vector2.new(math.huge, math.huge)
+    KbBody.AutomaticSize = Enum.AutomaticSize.None
+    local Sc = math.max(KbBase, 0.1)
+    local Content = KbBody.KbBodyLayout.AbsoluteContentSize.Y / Sc + 12
+    KbBody.Size = UDim2.new(1, 0, 0, KbFixedH or math.min(Content, KB_DEF_MAXH))
+end
             Sync()
         end
         KbApplyBody, KbSyncHandles = Apply, Sync
-
+KbBody.KbBodyLayout:GetPropertyChangedSignal('AbsoluteContentSize'):Connect(function()
+    if KbPanel:GetAttribute('KbBusy') then return end
+    Apply()
+end)
         RBtn.MouseButton1Click:Connect(function()
             KbW, KbBase, KbFixedH = 230, 1, nil
             Apply()
@@ -6482,6 +6516,7 @@ local function BuildKbPanel()
     MinBtn.MouseButton1Click:Connect(function()
         if KbBusy then return end
         KbBusy = true
+        KbPanel:SetAttribute('KbBusy', true)
         KbMinimized = not KbMinimized
         if KbSyncHandles then KbSyncHandles() end
         MinBtn.Text = KbMinimized and '+' or '–'
@@ -6499,10 +6534,12 @@ local function BuildKbPanel()
             KbBody.Size = UDim2.new(1, 0, 0, 0)
             Utility:Tween(KbBody, {Size = UDim2.new(1, 0, 0, H)}, 0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
             task.wait(0.25)
+            KbPanel:SetAttribute('KbBusy', false)
             if KbApplyBody then KbApplyBody() end
         end
         KbBody.ClipsDescendants = true
         if KbSyncHandles then KbSyncHandles() end
+        KbPanel:SetAttribute('KbBusy', false)
         KbBusy = false
     end)
 
