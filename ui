@@ -8800,15 +8800,7 @@ end
                 elseif Opts.Rainbow then
                     Utility:MakeRainbow(LabelObj, Opts.Neon)
                 end
-                if Opts.PrefixColor then
-                    Prefix.TextColor3 = Opts.PrefixColor
-                    if Opts.PrefixNeon then
-                        Utility:Create('UIStroke', {
-                            Name = 'BBHNeonStroke', Parent = Prefix,
-                            Color = Opts.PrefixColor, Thickness = 1.25, Transparency = 0.1
-                        })
-                    end
-                end
+
                 if not ImprovePerformance then
                     task.spawn(function()
                         while task.wait() do
@@ -8901,8 +8893,10 @@ end
                 local NameLbl = Holder.SplitName
 
                 local function Reflow()
-                    NameLbl.Position = UDim2.new(0, 7 + Prefix.TextBounds.X, 0, 0)
+                    local W = TextService:GetTextSize(Prefix.Text, Prefix.TextSize, Prefix.Font, Vector2.new(10000, 100)).X
+                    NameLbl.Position = UDim2.new(0, 7 + W, 0, 0)
                 end
+                Prefix:GetPropertyChangedSignal('Text'):Connect(Reflow)
                 Prefix:GetPropertyChangedSignal('TextBounds'):Connect(Reflow)
                 task.defer(Reflow)
 
@@ -8917,7 +8911,15 @@ end
                 elseif Opts.Rainbow then
                     Utility:MakeRainbow(NameLbl, Opts.Neon)
                 end
-
+                if Opts.PrefixColor then
+                    Prefix.TextColor3 = Opts.PrefixColor
+                    if Opts.PrefixNeon then
+                        Utility:Create('UIStroke', {
+                            Name = 'BBHNeonStroke', Parent = Prefix,
+                            Color = Opts.PrefixColor, Thickness = 1.25, Transparency = 0.1
+                        })
+                    end
+                end
                 if not ImprovePerformance then
                     task.spawn(function()
                         while task.wait() do
