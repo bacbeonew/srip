@@ -5661,7 +5661,7 @@ function Library:LockGameInput(On)
         if AC and AC.Enable then AC:Enable(not On) end
     end)
     if On then
-        task.delay(10, function()           -- chốt an toàn: tối đa 10s tự mở lại
+        task.delay(60, function()           -- chốt an toàn: tối đa 60s tự mở lại
             if LockState.On and LockState.Gen == Gen then Library:LockGameInput(false) end
         end)
     end
@@ -5672,7 +5672,7 @@ function Library:HoldScroll(Obj, On)      -- tắt/bật cuộn của ScrollingF
     if not SF then return end
     SF.ScrollingEnabled = not On
     if On then
-        task.delay(10, function() if SF.Parent then SF.ScrollingEnabled = true end end)
+        task.delay(60, function() if SF.Parent then SF.ScrollingEnabled = true end end)
     end
 end
 -- ===== trọng tài cử chỉ: mỗi lúc chỉ 1 thao tác nắm/kéo, theo đúng ngón đã nắm =====
@@ -12008,6 +12008,8 @@ end
                     local Side = math.max(ImageSize.X.Offset, ImageSize.Y.Offset)
                     ImageSize = UDim2.new(0, Side, 0, Side)
                 end
+                local PanelW = (Shape == 'Square') and (ImageSize.X.Offset + 10) or 410
+
                 local ImageFunctions = {}
                 local Debounce = false
                 local DebounceAmount = 0.25
@@ -12064,8 +12066,9 @@ end
                         Name = Name..'ImageDropdown',
                         BackgroundColor3 = Theme.PrimaryElementColor,
                         BorderSizePixel = 0,
-                        Position = UDim2.new(0, 0, 1, 0),
-                        Size = UDim2.new(0, 410, 0, 30),
+                        AnchorPoint = Vector2.new(0.5, 0),
+                        Position = UDim2.new(0.5, 0, 1, 0),
+                        Size = UDim2.new(0, PanelW, 0, 30),
                         ClipsDescendants = true,
                         Visible = false,
                         ScrollBarImageColor3 = Theme.ScrollBarColor,
@@ -12170,7 +12173,7 @@ end
                     if Opened then
                         Opened = false
                         Utility:Tween(ImageFiller, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
-                        Utility:Tween(ImageDropdown, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
+                        Utility:Tween(ImageDropdown, {Size = UDim2.new(0, PanelW, 0, 0)}, 0.25)
                         Utility:Tween(ImageIcon, {ImageColor3 = Theme.SecondaryTextColor}, 0.25)
                         Utility:Tween(Image, {Size = UDim2.new(0, 410, 0, 0)}, 0.25)
                         UpdateImageCanvas()
@@ -12184,7 +12187,7 @@ end
                         Opened = true
                         ImageFiller.Visible = true
                         ImageDropdown.Visible = true
-                        Utility:Tween(ImageDropdown, {Size = UDim2.new(0, 410, 0, ImageSize.Y.Offset + 10)}, 0.25)
+                        Utility:Tween(ImageDropdown, {Size = UDim2.new(0, PanelW, 0, ImageSize.Y.Offset + 10)}, 0.25)
                         Utility:Tween(ImageFiller, {Size = UDim2.new(0, 410, 0, ImageSize.Y.Offset + 10 - 6)}, 0.25)
                         Utility:Tween(Image, {Size = ImageSize}, 0.25)
                         UpdateImageCanvas()
