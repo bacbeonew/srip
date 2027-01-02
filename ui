@@ -4516,7 +4516,35 @@ end
     })
 task.defer(function()
     local PH = Container:WaitForChild('Main'):WaitForChild('PromptHolder')
-    local function Upd() task.defer(function() PH.Active = Library.PromptActive and Library.PromptActive() or false end) end
+    local Saved = {}
+    local function SetBlock(On)
+        if On then
+            for _, O in ipairs(Container:GetDescendants()) do
+                if O:IsA('GuiObject') and O.Interactable
+                and O ~= PH and not O:IsDescendantOf(PH) and not PH:IsDescendantOf(O) then
+                    Saved[O] = true
+                    O.Interactable = false
+                end
+            end
+            pcall(function()
+                local F = UserInputService:GetFocusedTextBox()
+                if F then F:ReleaseFocus() end
+            end)
+        else
+            for O in pairs(Saved) do
+                if O.Parent then O.Interactable = true end
+            end
+            table.clear(Saved)
+        end
+    end
+    local Was = false
+    local function Upd()
+        task.defer(function()
+            local On = Library.PromptActive and Library.PromptActive() or false
+            PH.Active = On
+            if On ~= Was then Was = On; SetBlock(On) end
+        end)
+    end
     PH.ChildAdded:Connect(Upd)
     PH.ChildRemoved:Connect(Upd)
 end)
@@ -5684,6 +5712,7 @@ function Library:GestureBegin(Input)
 end
 
 function Library:IsMoving()
+    if not (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) then return false end
     local C = Players.LocalPlayer.Character
     local H = C and C:FindFirstChildOfClass('Humanoid')
     return H ~= nil and H.MoveDirection.Magnitude > 0.05
@@ -12835,21 +12864,38 @@ end)
                         task.spawn(Callback, N)
                     end
 
-                    local function MoveTo()
-                        local Fr = math.clamp((UserInputService:GetMouseLocation().X - Track.AbsolutePosition.X) / Track.AbsoluteSize.X, 0, 1)
+                    local function MoveTo(Pos)
+                        local Fr = math.clamp((Pos.X - Track.AbsolutePosition.X) / Track.AbsoluteSize.X, 0, 1)
                         Apply((Max - Min) * Fr + Min)
                     end
 
-                    Track.MouseButton1Down:Connect(function()
-                        MoveTo()
-                        local Move = UserInputService.InputChanged:Connect(function(Input)
-                            if Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch then MoveTo() end
+                    Track.InputBegan:Connect(function(In)
+                        if In.UserInputType ~= Enum.UserInputType.MouseButton1 and In.UserInputType ~= Enum.UserInputType.Touch then return end
+                        if not Library:GestureBegin(In) then return end
+                        local Get = Library:TrackPointer(In)
+                        Library:LockGameInput(true)
+                        Library:HoldScroll(Track, true)
+                        MoveTo(Get())
+                        local Move, End
+                        local function Stop()
+                            if Move then Move:Disconnect(); Move = nil end
+                            if End then End:Disconnect(); End = nil end
+                            Library:GestureEnd(In)
+                            Library:LockGameInput(false)
+                            Library:HoldScroll(Track, false)
+                        end
+                        Move = RunService.Heartbeat:Connect(function()
+                            if In.UserInputState == Enum.UserInputState.End
+                            or (In.UserInputType == Enum.UserInputType.MouseButton1
+                                and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)) then
+                                Stop()
+                                return
+                            end
+                            MoveTo(Get())
                         end)
-                        local End
-                        End = UserInputService.InputEnded:Connect(function(Input)
-                    if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then                    
-                                Move:Disconnect()
-                                End:Disconnect()
+                        End = UserInputService.InputEnded:Connect(function(I)
+                            if I == In or (In.UserInputType == Enum.UserInputType.MouseButton1 and I.UserInputType == Enum.UserInputType.MouseButton1) then
+                                Stop()
                             end
                         end)
                     end)
@@ -12983,24 +13029,41 @@ end)
     end
 
     local Dragging = false
-    local function SeekTo()
-        local Fr = math.clamp((UserInputService:GetMouseLocation().X - Track.AbsolutePosition.X) / Track.AbsoluteSize.X, 0, 1)
+    local function SeekTo(Pos)
+        local Fr = math.clamp((Pos.X - Track.AbsolutePosition.X) / Track.AbsoluteSize.X, 0, 1)
         Trail.Size = UDim2.new(Fr, 0, 0, 10)
         Library:MusicSeek(Fr)
     end
 
-    Track.MouseButton1Down:Connect(function()
+    Track.InputBegan:Connect(function(In)
+        if In.UserInputType ~= Enum.UserInputType.MouseButton1 and In.UserInputType ~= Enum.UserInputType.Touch then return end
+        if not Library:GestureBegin(In) then return end
+        local Get = Library:TrackPointer(In)
         Dragging = true
-        SeekTo()
-        local Move = UserInputService.InputChanged:Connect(function(I)
-                        if I.UserInputType == Enum.UserInputType.MouseMovement or I.UserInputType == Enum.UserInputType.Touch then SeekTo() end
+        Library:LockGameInput(true)
+        Library:HoldScroll(Track, true)
+        SeekTo(Get())
+        local Move, End
+        local function Stop()
+            Dragging = false
+            if Move then Move:Disconnect(); Move = nil end
+            if End then End:Disconnect(); End = nil end
+            Library:GestureEnd(In)
+            Library:LockGameInput(false)
+            Library:HoldScroll(Track, false)
+        end
+        Move = RunService.Heartbeat:Connect(function()
+            if In.UserInputState == Enum.UserInputState.End
+            or (In.UserInputType == Enum.UserInputType.MouseButton1
+                and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)) then
+                Stop()
+                return
+            end
+            SeekTo(Get())
         end)
-        local End
         End = UserInputService.InputEnded:Connect(function(I)
-                        if I.UserInputType == Enum.UserInputType.MouseButton1 or I.UserInputType == Enum.UserInputType.Touch then
-                Dragging = false
-                Move:Disconnect()
-                End:Disconnect()
+            if I == In or (In.UserInputType == Enum.UserInputType.MouseButton1 and I.UserInputType == Enum.UserInputType.MouseButton1) then
+                Stop()
             end
         end)
     end)
