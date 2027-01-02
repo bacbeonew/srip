@@ -12005,10 +12005,9 @@ end
                 local URL = URL or 'rbxassetid://10579405264'
                 local ImageSize = ImageSize or UDim2.new(0, 100, 0, 100)
                 if Shape == 'Square' then
-                    local Side = math.max(ImageSize.X.Offset, ImageSize.Y.Offset)
-                    ImageSize = UDim2.new(0, Side, 0, Side)
+                    ImageSize = UDim2.new(0, 400, 0, 400)     -- khung = 400 + 10 = 410 x 410, vuông bằng cạnh dài
                 end
-                local PanelW = (Shape == 'Square') and (ImageSize.X.Offset + 10) or 410
+                local PanelW = 410
 
                 local ImageFunctions = {}
                 local Debounce = false
