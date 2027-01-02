@@ -343,23 +343,25 @@ end
 -- ===== rainbow text: gradient 7 màu chạy ngang qua chữ, có thể kèm viền neon sáng =====
 local RainbowList = setmetatable({}, { __mode = 'k' })
 local RainbowConn
-local function HueSeq()
-    local Seq = {}
-    for i = 0, 6 do
-        Seq[#Seq + 1] = ColorSequenceKeypoint.new(i / 6, Color3.fromHSV(i / 6, 1, 1))
+
+local function HueSeq(Shift)
+    Shift = Shift or 0
+    local N, Seq = 12, {}
+    for i = 0, N do
+        Seq[#Seq + 1] = ColorSequenceKeypoint.new(i / N, Color3.fromHSV((i / N - Shift) % 1, 1, 1))
     end
     return ColorSequence.new(Seq)
 end
 local function EnsureRainbow()
     if RainbowConn then return end
     RainbowConn = RunService.Heartbeat:Connect(function()
-        local Off = (os.clock() * 0.12) % 1
+        local Seq = HueSeq((os.clock() * 0.12) % 1)     -- màu chảy từ trái sang phải, đầu = cuối = đỏ
         for Lbl, D in pairs(RainbowList) do
             if Lbl.Parent then
-                D.Grad.Offset = Vector2.new(Off, 0)
+                D.Grad.Color = Seq
                 if D.Stroke then
                     local G2 = D.Stroke:FindFirstChild('BBHRainbowGrad2')
-                    if G2 then G2.Offset = Vector2.new(Off, 0) end
+                    if G2 then G2.Color = Seq end
                 end
             else
                 RainbowList[Lbl] = nil
@@ -367,7 +369,6 @@ local function EnsureRainbow()
         end
     end)
 end
-
 -- Neon = true: thêm viền sáng (UIStroke) cũng chạy gradient theo, giống hiệu ứng neon trong ảnh
 function Utility:MakeRainbow(Label, Neon)
     Label.TextColor3 = Color3.new(1, 1, 1)
@@ -8799,7 +8800,15 @@ end
                 elseif Opts.Rainbow then
                     Utility:MakeRainbow(LabelObj, Opts.Neon)
                 end
-
+                if Opts.PrefixColor then
+                    Prefix.TextColor3 = Opts.PrefixColor
+                    if Opts.PrefixNeon then
+                        Utility:Create('UIStroke', {
+                            Name = 'BBHNeonStroke', Parent = Prefix,
+                            Color = Opts.PrefixColor, Thickness = 1.25, Transparency = 0.1
+                        })
+                    end
+                end
                 if not ImprovePerformance then
                     task.spawn(function()
                         while task.wait() do
@@ -8892,9 +8901,9 @@ end
                 local NameLbl = Holder.SplitName
 
                 local function Reflow()
-                    NameLbl.Position = UDim2.new(0, 7 + Prefix.AbsoluteSize.X, 0, 0)
+                    NameLbl.Position = UDim2.new(0, 7 + Prefix.TextBounds.X, 0, 0)
                 end
-                Prefix:GetPropertyChangedSignal('AbsoluteSize'):Connect(Reflow)
+                Prefix:GetPropertyChangedSignal('TextBounds'):Connect(Reflow)
                 task.defer(Reflow)
 
                 if Opts.Color then
@@ -8916,7 +8925,9 @@ end
                                 if not BreakAllLoops then
                                     Utility:Tween(Holder, {BackgroundColor3 = Theme.OtherElementColor}, 0.25)
                                     Utility:Tween(Holder.SplitStroke, {Color = Theme.UIStrokeColor}, 0.25)
-                                    Utility:Tween(Prefix, {TextColor3 = Theme.PrimaryTextColor}, 0.25)
+                                    if not Opts.PrefixColor then
+                                        Utility:Tween(Prefix, {TextColor3 = Theme.PrimaryTextColor}, 0.25)
+                                    end
                                 else
                                     break
                                 end
