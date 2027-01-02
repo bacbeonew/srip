@@ -247,8 +247,8 @@ local InfoTab = Window:CreateTab(
     Vector2.new(0, 0), Vector2.new(0, 0)
 )
 local CREDITS = {
-    { Role = 'Script',       Name = 'bacbeo._.' },--dev script
-    { Role = 'Theme / UI',   Name = 'VisualUI' },-- dev theme, ui
+    { Role = 'Owner',        Name = 'bacbeo._.' },--dev script
+    { Role = 'Theme / UI',   Name = 'VisualUI'  },-- dev theme, ui
     { Role = 'Features',     Name = 'bacbeo._.' },-- dev các chức năng, ví dụ: speed, jump, fly, esp, etc
     { Role = 'Testing',      Name = 'bacbeo._.' },-- dev test script
     { Role = 'Support',      Name = 'bacbeo._.' },-- dev hỗ trợ người dùng
@@ -317,7 +317,8 @@ UserSection:CreateImage(
     'Avatar',
     'rbxthumb://type=AvatarHeadShot&id=' .. LocalPlayer.UserId .. '&w=150&h=150',
     UDim2.new(0, 100, 0, 100),
-    true                                  -- mở sẵn
+    true,                                 -- mở sẵn (giờ chạy thật)
+    'Square'                              -- ép khung vuông, không còn chữ nhật
 )
 UserSection:CreateLabel('Display name: ' .. LocalPlayer.DisplayName)
 UserSection:CreateLabel('Username: @' .. LocalPlayer.Name)
@@ -336,9 +337,17 @@ local PerfLabel = SessionSection:CreateLabel('FPS: -  |  Ping: - ms')
 -- ===== GROUP 2: CREDITS (phải) =====
 local CreditGroup = InfoTab:CreateGroup('Credits', 'Right', false)
 
+-- MỚI
 local CreditSection = CreditGroup:CreateSection('Made by')
 for _, C in ipairs(CREDITS) do
-    CreditSection:CreateLabel(C.Role .. ': ' .. C.Name)
+    if C.Role == 'Owner' then
+        CreditSection:CreateSplitLabel(C.Role .. ' : ', C.Name, {
+            Rainbow = true, Neon = true,
+            PrefixColor = Color3.fromRGB(255, 230, 0), PrefixNeon = true
+        })
+    else
+        CreditSection:CreateLabel(C.Role .. ' : ' .. C.Name)
+    end
 end
 
 local ThanksSection = CreditGroup:CreateSection('Thanks')
@@ -350,15 +359,15 @@ local LogGroup = InfoTab:CreateGroup('Change Log', 'Left', false)
 
 for _, Entry in ipairs(CHANGELOG) do
     local LogSection = LogGroup:CreateSection(Entry.Version .. '  -  ' .. Entry.Date)
-    local function AddList(Title, List, Mark)
+    local function AddList(Title, List, Mark, Opts)
         if not List or #List == 0 then return end
         local Lines = {}
         for _, Text in ipairs(List) do Lines[#Lines + 1] = Mark .. ' ' .. Text end
-        LogSection:CreateParagraph(Title, table.concat(Lines, '\n'))
+        LogSection:CreateParagraph(Title, table.concat(Lines, '\n'), Opts)
     end
-    AddList('Added', Entry.Added, '+')
-    AddList('Removed', Entry.Removed, '-')
-    AddList('Changed', Entry.Changed, '*')
+    AddList('Added', Entry.Added, '+', { TitleColor = Color3.fromRGB(80, 220, 120) })
+    AddList('Removed', Entry.Removed, '-', { TitleColor = Color3.fromRGB(230, 80, 80) })
+    AddList('Changed', Entry.Changed, '*', { TitleColor = Color3.fromRGB(255, 255, 0) })
 end
 
 -- ===== GROUP 4: EXECUTOR (phải) =====
@@ -3054,20 +3063,21 @@ function BuildAnimationTab(Tab)
     local EmoteGroup = Tab:CreateGroup('Emotes (' .. Rig .. ')', Side, false)
     local PlaySec = EmoteGroup:CreateSection('Play')
 
-    local EmoteDrop = PlaySec:CreateDropdown('Emote list', EmoteNames, nil, 0.25, function(V)
-        PlayEmote(V)
-    end)
-    Library:IgnoreConfig('Emote list')
+    -- emote đang chọn (để favorite), không phải emote chạy gần nhất
+    local SelEmote = nil
+    local function SetSelEmote(V)
+        SelEmote = V
+    end
 
-
-    -- local EmoteWG = Tab:CreateWideGroup('Emote search', 220, 'Search emote...')
     local EmoteWG = EmoteGroup:CreateWideList(220, 'Search emote...')
     EmoteWG:SetItems(EmoteNames)
-    EmoteWG:SetPicker(function(V) PlayEmote(V) end)
+    EmoteWG:SetPicker(function(V)
+        PlayEmote(V)
+        SetSelEmote(V)
+    end)
 
     Refreshers[#Refreshers + 1] = function()
         local K = SortedKeys(Src)
-        EmoteDrop:UpdateDropdown(K)
         EmoteWG:SetItems(K)
     end
 
@@ -3091,8 +3101,6 @@ function BuildAnimationTab(Tab)
             EmoteSpeed = v / 10
             if EmoteTrack then EmoteTrack:AdjustSpeed(EmoteSpeed) end
         end)
-
-
     end
 
 
@@ -3104,18 +3112,51 @@ function BuildAnimationTab(Tab)
     end
     local FavGroup = Tab:CreateGroup('Favorites (' .. Rig .. ')', 'Right', false)
     local FavSec = FavGroup:CreateSection('Emote yêu thích')
-    local FavDrop = FavSec:CreateDropdown('Favorite list', FavList(), nil, 0.25, function(V) PlayEmote(V) end)
+
+    local SelFav = nil
+    local FavDrop = FavSec:CreateDropdown('Favorite list', FavList(), nil, 0.25, function(V)
+        SelFav = V          -- chỉ chọn, không tự chạy
+    end)
     Library:IgnoreConfig('Favorite list')
-    FavSec:CreateButton('Favorite / Unfavorite last emote', function()
-        if not LastEmote then
-            Library:CreateNotification('Favorite', 'Hãy phát một emote trước.', 3)
+
+    FavSec:CreateButton('Play selected favorite', function()
+        if not SelFav then
+            Library:CreateNotification('Favorite', 'Chọn một emote trong Favorite list trước.', 3)
             return
         end
-        local I = table.find(EmoteFavs, LastEmote)
-        if I then table.remove(EmoteFavs, I) else table.insert(EmoteFavs, LastEmote) end
+        PlayEmote(SelFav)
+        SetSelEmote(SelFav)
+    end)
+
+    FavSec:CreateButton('Favorite', function()
+        if not SelEmote then
+            Library:CreateNotification('Favorite', 'Hãy chọn một emote ở danh sách tìm kiếm trước.', 3)
+            return
+        end
+        if table.find(EmoteFavs, SelEmote) then
+            Library:CreateNotification('Favorite', 'Emote này đã có trong favorite.', 3)
+            return
+        end
+        table.insert(EmoteFavs, SelEmote)
         SaveFavs()
         FavDrop:UpdateDropdown(FavList())
-        Library:CreateNotification('Favorite', (I and 'Đã bỏ: ' or 'Đã thêm: ') .. LastEmote, 3)
+        Library:CreateNotification('Favorite', 'Đã thêm: ' .. SelEmote, 3)
+    end)
+
+    FavSec:CreateButton('Unfavorite', function()
+        if not SelEmote then
+            Library:CreateNotification('Favorite', 'Hãy chọn một emote ở danh sách tìm kiếm trước.', 3)
+            return
+        end
+        local I = table.find(EmoteFavs, SelEmote)
+        if not I then
+            Library:CreateNotification('Favorite', 'Emote này chưa có trong favorite.', 3)
+            return
+        end
+        table.remove(EmoteFavs, I)
+        SaveFavs()
+        FavDrop:UpdateDropdown(FavList())
+        Library:CreateNotification('Favorite', 'Đã bỏ: ' .. SelEmote, 3)
     end)
 
     -- ===== My Emote: nhập ID =====
